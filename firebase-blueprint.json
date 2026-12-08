@@ -1,0 +1,266 @@
+{
+  "entities": {
+    "ShoppingList": {
+      "title": "ShoppingList",
+      "description": "A shopping list with customizable name, color, and family sharing permissions.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Name of the shopping list"
+        },
+        "color": {
+          "type": "string",
+          "enum": ["amber", "emerald", "rose", "sky", "violet", "slate"],
+          "maxLength": 20,
+          "description": "Color theme key for the list"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the creator"
+        },
+        "ownerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name of the owner"
+        },
+        "isSharedWithFamily": {
+          "type": "boolean",
+          "description": "Whether family members can access and join this list"
+        },
+        "familyTags": {
+          "type": "array",
+          "description": "Labels of family members who have access (bounded <= 10)"
+        },
+        "memberIds": {
+          "type": "array",
+          "description": "UIDs of authenticated family members with access (bounded <= 10)"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp"
+        }
+      },
+      "required": [
+        "title",
+        "color",
+        "ownerId",
+        "ownerName",
+        "isSharedWithFamily",
+        "familyTags",
+        "memberIds",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "ShoppingItem": {
+      "title": "ShoppingItem",
+      "description": "An item inside a shopping list with optional quantity, price range, photo, and comment.",
+      "type": "object",
+      "properties": {
+        "listId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "ID of the parent ShoppingList"
+        },
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the creator"
+        },
+        "memberIds": {
+          "type": "array",
+          "description": "UIDs of family members who can view and toggle this item (bounded <= 10)"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Product name"
+        },
+        "quantity": {
+          "type": "string",
+          "maxLength": 40,
+          "description": "Optional quantity text (e.g. 2 шт, 500 г)"
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Product group/category key"
+        },
+        "completed": {
+          "type": "boolean",
+          "description": "Whether the item has been bought"
+        },
+        "comment": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Optional comment or instruction for family member"
+        },
+        "photoUrl": {
+          "type": "string",
+          "maxLength": 25000,
+          "description": "Optional photo path or compressed data thumbnail"
+        },
+        "priceMode": {
+          "type": "string",
+          "enum": ["none", "exact", "range"],
+          "maxLength": 15,
+          "description": "Whether price is not specified, exact, or min-max range"
+        },
+        "priceExact": {
+          "type": "number",
+          "description": "Exact estimated price in UAH"
+        },
+        "priceMin": {
+          "type": "number",
+          "description": "Minimum estimated price in UAH"
+        },
+        "priceMax": {
+          "type": "number",
+          "description": "Maximum estimated price in UAH"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp"
+        }
+      },
+      "required": [
+        "listId",
+        "ownerId",
+        "memberIds",
+        "name",
+        "quantity",
+        "category",
+        "completed",
+        "comment",
+        "photoUrl",
+        "priceMode",
+        "priceExact",
+        "priceMin",
+        "priceMax",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CatalogProduct": {
+      "title": "CatalogProduct",
+      "description": "A favorite quality product (whitelist) or forbidden product (blacklist) with brand, photo, and notes.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the creator"
+        },
+        "memberIds": {
+          "type": "array",
+          "description": "UIDs of family members who share this catalog entry (bounded <= 10)"
+        },
+        "listType": {
+          "type": "string",
+          "enum": ["whitelist", "blacklist"],
+          "maxLength": 20,
+          "description": "whitelist for tasty quality products, blacklist for products not to buy"
+        },
+        "productKeyword": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Generic product name used to match shopping list items (e.g. Масло)"
+        },
+        "brandTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Specific brand and product title"
+        },
+        "category": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Product group/category key"
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 500,
+          "description": "Why to buy or why not to buy"
+        },
+        "photoUrl": {
+          "type": "string",
+          "maxLength": 25000,
+          "description": "Product photo URL or compressed data thumbnail"
+        },
+        "priceText": {
+          "type": "string",
+          "maxLength": 60,
+          "description": "Formatted approximate price text"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp"
+        }
+      },
+      "required": [
+        "ownerId",
+        "memberIds",
+        "listType",
+        "productKeyword",
+        "brandTitle",
+        "category",
+        "note",
+        "photoUrl",
+        "priceText",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/lists/{listId}": {
+      "schema": { "$ref": "#/entities/ShoppingList" },
+      "description": "Shopping lists owned or shared with family members"
+    },
+    "/items/{itemId}": {
+      "schema": { "$ref": "#/entities/ShoppingItem" },
+      "description": "Individual shopping items belonging to shopping lists"
+    },
+    "/catalog/{catalogId}": {
+      "schema": { "$ref": "#/entities/CatalogProduct" },
+      "description": "Favorite quality products (whitelist) and forbidden products (blacklist)"
+    }
+  }
+}

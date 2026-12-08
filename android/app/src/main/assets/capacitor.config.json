@@ -1,0 +1,11 @@
+{
+	"appId": "ua.kupykhliba.app",
+	"appName": "КупиХліба",
+	"webDir": "dist",
+	"server": {
+		"androidScheme": "https"
+	},
+	"android": {
+		"backgroundColor": "#FFFFFF"
+	}
+}

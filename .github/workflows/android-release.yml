@@ -1,0 +1,161 @@
+name: Build Android Release (Google Play & Galaxy Store)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version_name:
+        description: 'Версія додатку (наприклад, 1.0.0)'
+        required: false
+        default: '1.0.0'
+      version_code:
+        description: 'Код версії (ціле число, напр. 1, 2, 3...)'
+        required: false
+        default: ''
+  push:
+    branches:
+      - main
+      - master
+    tags:
+      - 'v*'
+
+jobs:
+  build-android:
+    name: Build Signed AAB & APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: |
+          if [ -f package-lock.json ]; then
+            npm ci
+          else
+            npm install --no-audit --no-fund
+          fi
+
+      - name: Build web app (Vite)
+        run: npm run build
+
+      - name: Sync Capacitor Android project
+        run: npx cap sync android
+
+      - name: Set up Java JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Setup Android Signing Key (Keystore)
+        id: signing
+        env:
+          SECRET_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          SECRET_STORE_PASS: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          SECRET_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          SECRET_KEY_PASS: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          KEYSTORE_PATH="${{ github.workspace }}/android/kupykhliba-release.jks"
+          if [ -n "$SECRET_KEYSTORE_B64" ]; then
+            echo "Using signing key from GitHub Secrets..."
+            echo "$SECRET_KEYSTORE_B64" | base64 --decode > "$KEYSTORE_PATH"
+            echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_PASSWORD=$SECRET_STORE_PASS" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=${SECRET_KEY_ALIAS:-kupykhliba}" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASSWORD=${SECRET_KEY_PASS:-$SECRET_STORE_PASS}" >> "$GITHUB_ENV"
+            echo "generated=false" >> "$GITHUB_OUTPUT"
+            ACTIVE_PASS="$SECRET_STORE_PASS"
+          else
+            echo "No ANDROID_KEYSTORE_BASE64 secret found. Generating a new 2048-bit RSA release keystore..."
+            GEN_PASS="KupyKhliba_$(date +%s)"
+            GEN_ALIAS="kupykhliba"
+            keytool -genkeypair -v \
+              -keystore "$KEYSTORE_PATH" \
+              -storetype PKCS12 \
+              -alias "$GEN_ALIAS" \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 10000 \
+              -storepass "$GEN_PASS" \
+              -keypass "$GEN_PASS" \
+              -dname "CN=KupyKhliba, OU=Mobile, O=KupyKhliba, L=Kyiv, ST=Kyiv, C=UA"
+
+            echo "ANDROID_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+            echo "ANDROID_KEYSTORE_PASSWORD=$GEN_PASS" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_ALIAS=$GEN_ALIAS" >> "$GITHUB_ENV"
+            echo "ANDROID_KEY_PASSWORD=$GEN_PASS" >> "$GITHUB_ENV"
+            echo "generated=true" >> "$GITHUB_OUTPUT"
+            ACTIVE_PASS="$GEN_PASS"
+
+            mkdir -p "${{ github.workspace }}/signing-output"
+            cp "$KEYSTORE_PATH" "${{ github.workspace }}/signing-output/kupykhliba-release.jks"
+            base64 -w 0 "$KEYSTORE_PATH" > "${{ github.workspace }}/signing-output/ANDROID_KEYSTORE_BASE64.txt"
+            {
+              echo "Package Name: ua.kupykhliba.app"
+              echo "Keystore File: kupykhliba-release.jks"
+              echo "Key Alias: $GEN_ALIAS"
+              echo "Store Password: $GEN_PASS"
+              echo "Key Password: $GEN_PASS"
+              echo ""
+              echo "ВАЖЛИВО: Збережіть файл kupykhliba-release.jks та ці паролі!"
+              echo "Для наступних оновлень у Google Play та Samsung Galaxy Store додайте їх у GitHub Secrets:"
+              echo "- ANDROID_KEYSTORE_BASE64 (вміст файлу ANDROID_KEYSTORE_BASE64.txt)"
+              echo "- ANDROID_KEYSTORE_PASSWORD"
+              echo "- ANDROID_KEY_ALIAS"
+              echo "- ANDROID_KEY_PASSWORD"
+            } > "${{ github.workspace }}/signing-output/KEYSTORE_CREDENTIALS.txt"
+          fi
+
+          echo "### Цифровий підпис Android (КупиХліба)" >> "$GITHUB_STEP_SUMMARY"
+          keytool -list -v -keystore "$KEYSTORE_PATH" -storepass "$ACTIVE_PASS" | grep -E "Alias name:|Valid from:|SHA1:|SHA256:" >> "$GITHUB_STEP_SUMMARY" || true
+
+      - name: Set Android Version
+        run: |
+          VER_CODE="${{ github.event.inputs.version_code }}"
+          if [ -z "$VER_CODE" ]; then
+            VER_CODE="${{ github.run_number }}"
+          fi
+          VER_NAME="${{ github.event.inputs.version_name }}"
+          if [ -z "$VER_NAME" ]; then
+            VER_NAME="1.0.${{ github.run_number }}"
+          fi
+          echo "ANDROID_VERSION_CODE=$VER_CODE" >> "$GITHUB_ENV"
+          echo "ANDROID_VERSION_NAME=$VER_NAME" >> "$GITHUB_ENV"
+
+      - name: Build Signed AAB (Google Play) & APK (Samsung Galaxy Store)
+        run: |
+          cd android
+          chmod +x gradlew
+          ./gradlew bundleRelease assembleRelease --no-daemon
+
+      - name: Verify Signed Artifacts
+        run: |
+          ls -lh android/app/build/outputs/bundle/release/
+          ls -lh android/app/build/outputs/apk/release/
+
+      - name: Upload Google Play AAB (.aab)
+        uses: actions/upload-artifact@v4
+        with:
+          name: kupykhliba-google-play-aab
+          path: android/app/build/outputs/bundle/release/*.aab
+          if-no-files-found: error
+
+      - name: Upload Samsung Galaxy Store & Install APK (.apk)
+        uses: actions/upload-artifact@v4
+        with:
+          name: kupykhliba-samsung-galaxy-apk
+          path: android/app/build/outputs/apk/release/*.apk
+          if-no-files-found: error
+
+      - name: Upload Generated Signing Keystore (Only on First Run Without Secrets)
+        if: steps.signing.outputs.generated == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: kupykhliba-signing-keystore-SAVE-SAFELY
+          path: signing-output/
+          retention-days: 14

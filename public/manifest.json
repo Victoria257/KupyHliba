@@ -1,0 +1,42 @@
+{
+  "id": "/",
+  "name": "КупиХліба — Сімейні списки покупок",
+  "short_name": "КупиХліба",
+  "description": "Сімейний додаток для списків покупок у реальному часі з групуванням товарів, орієнтовними цінами, фото-підказками, білим та чорним списком продуктів.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#ffffff",
+  "theme_color": "#ffffff",
+  "lang": "uk",
+  "dir": "ltr",
+  "categories": ["shopping", "lifestyle", "utilities", "food"],
+  "prefer_related_applications": false,
+  "related_applications": [
+    {
+      "platform": "play",
+      "id": "ua.kupykhliba.app"
+    }
+  ],
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
