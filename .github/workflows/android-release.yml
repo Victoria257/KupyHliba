@@ -4,19 +4,20 @@ on:
   workflow_dispatch:
     inputs:
       version_name:
-        description: 'Версія додатку (наприклад, 1.0.0)'
+        description: 'Версія додатку (порожньо = автоматично 1.0.<номер>)'
         required: false
-        default: '1.0.0'
+        default: ''
       version_code:
-        description: 'Код версії (ціле число, напр. 1, 2, 3...)'
+        description: 'Код версії (ціле число; порожньо = автоматично)'
         required: false
         default: ''
   push:
     branches:
       - main
       - master
-    tags:
-      - 'v*'
+
+permissions:
+  contents: write
 
 jobs:
   build-android:
@@ -173,3 +174,30 @@ jobs:
           name: kupykhliba-signing-keystore-SAVE-SAFELY
           path: signing-output/
           retention-days: 14
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          TAG="v${ANDROID_VERSION_NAME}"
+          APK_SRC=$(ls android/app/build/outputs/apk/release/*.apk | head -n 1)
+          AAB_SRC=$(ls android/app/build/outputs/bundle/release/*.aab | head -n 1)
+
+          mkdir -p release-files
+          APK_OUT="release-files/KupyKhliba-${TAG}.apk"
+          AAB_OUT="release-files/KupyKhliba-${TAG}.aab"
+          cp "$APK_SRC" "$APK_OUT"
+          cp "$AAB_SRC" "$AAB_OUT"
+
+          NOTES="Автоматична релізна збірка додатку **КупиХліба** (${TAG}, versionCode: ${ANDROID_VERSION_CODE}).
+
+          - **KupyKhliba-${TAG}.apk** — для прямого встановлення на Android та **Samsung Galaxy Store**
+          - **KupyKhliba-${TAG}.aab** — для завантаження у **Google Play Console**"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$APK_OUT" "$AAB_OUT" --clobber
+          else
+            gh release create "$TAG" "$APK_OUT" "$AAB_OUT" \
+              --title "КупиХліба ${TAG}" \
+              --notes "$NOTES"
+          fi
