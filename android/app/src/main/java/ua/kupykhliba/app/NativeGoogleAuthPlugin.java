@@ -47,9 +47,7 @@ public class NativeGoogleAuthPlugin extends Plugin {
             .build();
 
         GoogleSignInClient client = GoogleSignIn.getClient(activity, gso);
-        client.signOut().addOnCompleteListener(activity, task -> {
-            startActivityForResult(call, client.getSignInIntent(), "handleSignInResult");
-        });
+        startActivityForResult(call, client.getSignInIntent(), "handleSignInResult");
     }
 
     @ActivityCallback
@@ -82,6 +80,15 @@ public class NativeGoogleAuthPlugin extends Plugin {
             ret.put("idToken", idToken);
             ret.put("email", account.getEmail());
             ret.put("displayName", account.getDisplayName());
+
+            Activity activity = getActivity();
+            if (activity != null) {
+                GoogleSignInOptions gso = new GoogleSignInOptions.Builder(GoogleSignInOptions.DEFAULT_SIGN_IN)
+                    .requestEmail()
+                    .build();
+                GoogleSignIn.getClient(activity, gso).signOut();
+            }
+
             call.resolve(ret);
         } catch (ApiException e) {
             int statusCode = e.getStatusCode();

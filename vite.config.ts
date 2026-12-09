@@ -12,6 +12,7 @@ export default defineConfig(() => {
       tailwindcss(),
       VitePWA({
         registerType: 'autoUpdate',
+        injectRegister: false,
         manifestFilename: 'manifest.json',
         includeAssets: [
           'app-icon.png',

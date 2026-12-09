@@ -67,19 +67,20 @@ if (!self.define) {
     });
   };
 }
-define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
+define(['./workbox-7b16fee0'], (function (workbox) { 'use strict';
 
-  self.skipWaiting();
-  workbox.clientsClaim();
+  self.addEventListener('message', event => {
+    if (event.data && event.data.type === 'SKIP_WAITING') {
+      self.skipWaiting();
+    }
+  });
+
   /**
    * The precacheAndRoute() method efficiently caches and responds to
    * requests for URLs in the manifest.
    * See https://goo.gl/S9QRab
    */
   workbox.precacheAndRoute([{
-    "url": "registerSW.js",
-    "revision": "1872c500de691dce40960bb85481de07"
-  }, {
     "url": "pwa-maskable-512x512.png",
     "revision": "4ade4069016e70874b54ff355f4adad5"
   }, {
@@ -90,7 +91,7 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "revision": "03f0ca3adbaa29a0d1cb88dda68dc7c3"
   }, {
     "url": "index.html",
-    "revision": "b8e12765b51b6673a5a5da45f2f3126f"
+    "revision": "90f8aa21cc8cb8efcfa2321d636b8e8d"
   }, {
     "url": "apple-touch-icon.png",
     "revision": "e934ad3a088bb30a55b17d8ac883e256"
@@ -98,10 +99,10 @@ define(['./workbox-afac4cd2'], (function (workbox) { 'use strict';
     "url": "app-icon.png",
     "revision": "75d9b9ccd18b0751fd91c7540b02c988"
   }, {
-    "url": "assets/index-lcHvDuWz.js",
+    "url": "assets/index-CeaBIyNn.css",
     "revision": null
   }, {
-    "url": "assets/index-CeaBIyNn.css",
+    "url": "assets/index-BI7I05lv.js",
     "revision": null
   }, {
     "url": "assets/aistudio/image_922d90de.png",

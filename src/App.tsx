@@ -3,8 +3,6 @@ import { Capacitor, registerPlugin } from '@capacitor/core';
 import {
   onAuthStateChanged,
   signInWithPopup,
-  signInWithRedirect,
-  getRedirectResult,
   signInWithCredential,
   GoogleAuthProvider,
   signOut,
@@ -377,7 +375,7 @@ export default function App() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [moreMenuOpen]);
 
-  // Auth listener & redirect fallback result handler
+  // Auth listener
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
       setUser(firebaseUser);
@@ -387,25 +385,6 @@ export default function App() {
         setAndroidCertHint(null);
       }
     });
-
-    if (!Capacitor.isNativePlatform()) {
-      getRedirectResult(auth)
-        .then((res) => {
-          if (res?.user) {
-            setAuthModalOpen(false);
-          }
-        })
-        .catch((err: unknown) => {
-          const code = (err as { code?: string })?.code || '';
-          if (code === 'auth/unauthorized-domain') {
-            setAuthError(
-              `Домен «${window.location.hostname}» не додано до дозволених у Firebase Auth.`
-            );
-          } else if (code && code !== 'auth/popup-closed-by-user') {
-            setAuthError(`Помилка входу через Google (${code}).`);
-          }
-        });
-    }
 
     return unsubscribe;
   }, []);
@@ -660,17 +639,8 @@ export default function App() {
         code === 'auth/popup-blocked' ||
         code === 'auth/operation-not-supported-in-this-environment'
       ) {
-        const inIframe = window.self !== window.top;
-        if (!inIframe) {
-          try {
-            await signInWithRedirect(auth, googleProvider);
-            return;
-          } catch (redirErr) {
-            console.error('Redirect sign-in error:', redirErr);
-          }
-        }
         setAuthError(
-          'Браузер заблокував вікно входу Google. Дозвольте спливаючі вікна для цього сайту або відкрийте додаток у новій вкладці браузера.'
+          'Браузер заблокував спливаюче вікно входу Google. Дозвольте спливаючі вікна для цього сайту або відкрийте додаток у звичайній вкладці браузера Chrome.'
         );
       } else if (
         code === 'auth/popup-closed-by-user' ||
