@@ -1111,9 +1111,9 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-stone-50 dark:bg-stone-950 text-stone-900 dark:text-stone-100 pb-24 md:pb-12">
+    <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-stone-50 dark:bg-stone-950 text-stone-900 dark:text-stone-100 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-12">
       {/* Top Bar: Burger menu on left of КупиХліба + App Icon, Nav Links in center, Person icon (Auth) on right */}
-      <header className="sticky top-0 z-30 h-14 w-full bg-white/95 dark:bg-stone-900/95 backdrop-blur-md border-b border-stone-200 dark:border-stone-800 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-6">
+      <header className="sticky top-0 z-30 min-h-14 pt-[env(safe-area-inset-top)] w-full bg-white/95 dark:bg-stone-900/95 backdrop-blur-md border-b border-stone-200 dark:border-stone-800 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-6">
         {/* Zone 1: Burger menu button on the left of App Icon + КупиХліба wordmark */}
         <div className="flex items-center gap-2 min-w-0">
           <button
@@ -1575,7 +1575,7 @@ export default function App() {
                 setAddProductOpen(true);
               }}
               aria-label="Додати новий продукт"
-              className="fixed bottom-20 md:bottom-8 right-5 z-30 w-14 h-14 rounded-2xl bg-amber-600 hover:bg-amber-700 active:scale-95 text-white shadow-lg shadow-amber-600/25 flex items-center justify-center transition-all"
+              className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] md:bottom-8 right-5 z-30 w-14 h-14 rounded-2xl bg-amber-600 hover:bg-amber-700 active:scale-95 text-white shadow-lg shadow-amber-600/25 flex items-center justify-center transition-all"
             >
               <Plus className="w-7 h-7 stroke-[2.5]" />
             </button>
@@ -2065,7 +2065,7 @@ export default function App() {
       )}
 
       {/* Fixed Bottom Tab Bar for Mobile Android Navigation (Gear icon instead of Сім'я) */}
-      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-16 bg-white/95 dark:bg-stone-900/95 backdrop-blur-md border-t border-stone-200 dark:border-stone-800 grid grid-cols-4 items-center">
+      <nav className="md:hidden fixed bottom-0 left-0 right-0 z-40 h-[calc(4rem+env(safe-area-inset-bottom))] pb-[env(safe-area-inset-bottom)] bg-white/95 dark:bg-stone-900/95 backdrop-blur-md border-t border-stone-200 dark:border-stone-800 grid grid-cols-4 items-center">
         <button
           type="button"
           onClick={() => setActiveSection('lists')}
