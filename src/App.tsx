@@ -65,143 +65,35 @@ import { usePWAInstall } from './hooks/usePWAInstall';
 
 type ActiveSection = 'lists' | 'whitelist' | 'blacklist' | 'settings';
 
+const STORAGE_INIT_KEY = 'kupykhliba_initialized_v1';
+const STORAGE_LISTS_KEY = 'kupykhliba_local_lists_v1';
+const STORAGE_ITEMS_KEY = 'kupykhliba_local_items_v1';
+const STORAGE_CATALOG_KEY = 'kupykhliba_local_catalog_v1';
+const STORAGE_SELECTED_LIST_KEY = 'kupykhliba_selected_list_v1';
+
 const INITIAL_DEMO_LISTS: ShoppingList[] = [
   {
-    id: 'demo_list_atb',
-    title: 'Сільпо / Продукти додому',
+    id: 'test_list_initial',
+    title: 'Тестовий',
     color: 'amber',
-    ownerId: 'demo_user',
-    ownerName: 'Олена',
-    isSharedWithFamily: true,
-    familyTags: ['Чоловік', 'Вся сім’я'],
-    memberIds: ['demo_user'],
-  },
-  {
-    id: 'demo_list_home',
-    title: 'Побутова хімія та Дім',
-    color: 'emerald',
-    ownerId: 'demo_user',
-    ownerName: 'Олена',
-    isSharedWithFamily: true,
-    familyTags: ['Чоловік'],
-    memberIds: ['demo_user'],
-  },
-  {
-    id: 'demo_list_personal',
-    title: 'Одяг та особисте',
-    color: 'rose',
-    ownerId: 'demo_user',
-    ownerName: 'Олена',
+    ownerId: 'local_user',
+    ownerName: 'Я',
     isSharedWithFamily: false,
     familyTags: [],
-    memberIds: ['demo_user'],
+    memberIds: ['local_user'],
   },
 ];
 
-const INITIAL_DEMO_CATALOG: CatalogProduct[] = [
-  {
-    id: 'cat_good_butter',
-    ownerId: 'demo_user',
-    memberIds: ['demo_user'],
-    listType: 'whitelist',
-    productKeyword: 'Масло',
-    brandTitle: 'Масло Українське Вершкове 82.5% (золота пачка)',
-    category: 'food',
-    note: 'Найсмачніше справжнє вершкове масло без рослинних домішок. Брати тільки 82.5% у золотій обгортці!',
-    photoUrl: '/src/assets/images/butter_good_ferma_1796626312718.jpg',
-    priceText: '95–110 грн',
-  },
-  {
-    id: 'cat_bad_butter',
-    ownerId: 'demo_user',
-    memberIds: ['demo_user'],
-    listType: 'blacklist',
-    productKeyword: 'Масло',
-    brandTitle: 'Спред Рослинний 60% у блідо-жовтій пачці',
-    category: 'food',
-    note: 'НЕ БРАТИ! Це дешевий рослинний маргарин, гірчить і кришиться. Лежить поруч із маслом на полиці.',
-    photoUrl: '/src/assets/images/butter_bad_spread_1796626307492.jpg',
-    priceText: '48 грн',
-  },
-  {
-    id: 'cat_good_bread',
-    ownerId: 'demo_user',
-    memberIds: ['demo_user'],
-    listType: 'whitelist',
-    productKeyword: 'Хліб',
-    brandTitle: 'Гречаний хліб на живій заквасці з пекарні',
-    category: 'food',
-    note: 'Хрустка скоринка, довго не черствіє, дуже смачний до сніданку.',
-    photoUrl: '/src/assets/images/bread_sourdough_loaf_1796626314779.jpg',
-    priceText: '45–55 грн',
-  },
-  {
-    id: 'cat_good_cheese',
-    ownerId: 'demo_user',
-    memberIds: ['demo_user'],
-    listType: 'whitelist',
-    productKeyword: 'Сир',
-    brandTitle: 'Сир Гауда витриманий 12 місяців',
-    category: 'food',
-    note: 'Насичений карамельний посмак з кристаликами, наш улюблений.',
-    photoUrl: '/src/assets/images/cheese_aged_gouda_1796626313098.jpg',
-    priceText: '140–170 грн',
-  },
-  {
-    id: 'cat_good_oil',
-    ownerId: 'demo_user',
-    memberIds: ['demo_user'],
-    listType: 'whitelist',
-    productKeyword: 'Олія',
-    brandTitle: 'Оливкова олія Extra Virgin темна пляшка',
-    category: 'food',
-    note: 'Перший холодний віджим для салатів, не гірчить.',
-    photoUrl: '/src/assets/images/olive_oil_bottle_1796626315751.jpg',
-    priceText: '280–340 грн',
-  },
-];
+const INITIAL_DEMO_CATALOG: CatalogProduct[] = [];
 
 const INITIAL_DEMO_ITEMS: ShoppingItem[] = [
   {
-    id: 'demo_item_1',
-    listId: 'demo_list_atb',
-    ownerId: 'demo_user',
-    memberIds: ['demo_user'],
-    name: 'Масло вершкове',
-    quantity: '2 пачки',
-    category: 'food',
-    completed: false,
-    comment:
-      'Подивись під кнопкою «і» — там фото яке саме масло брати і яке НЕ брати!',
-    photoUrl: '',
-    priceMode: 'range',
-    priceExact: 0,
-    priceMin: 90,
-    priceMax: 115,
-  },
-  {
-    id: 'demo_item_2',
-    listId: 'demo_list_atb',
-    ownerId: 'demo_user',
-    memberIds: ['demo_user'],
-    name: 'Хліб на заквасці',
-    quantity: '1 буханець',
-    category: 'food',
-    completed: false,
-    comment: 'Щоб був теплий, попроси нарізати',
-    photoUrl: '/src/assets/images/bread_sourdough_loaf_1796626314779.jpg',
-    priceMode: 'exact',
-    priceExact: 50,
-    priceMin: 0,
-    priceMax: 0,
-  },
-  {
-    id: 'demo_item_3',
-    listId: 'demo_list_atb',
-    ownerId: 'demo_user',
-    memberIds: ['demo_user'],
-    name: 'Молоко 2.5%',
-    quantity: '2 л',
+    id: 'test_item_bread',
+    listId: 'test_list_initial',
+    ownerId: 'local_user',
+    memberIds: ['local_user'],
+    name: 'Хліб',
+    quantity: '',
     category: 'food',
     completed: false,
     comment: '',
@@ -212,61 +104,13 @@ const INITIAL_DEMO_ITEMS: ShoppingItem[] = [
     priceMax: 0,
   },
   {
-    id: 'demo_item_4',
-    listId: 'demo_list_atb',
-    ownerId: 'demo_user',
-    memberIds: ['demo_user'],
-    name: 'Сир твердий',
-    quantity: '300 г',
+    id: 'test_item_milk',
+    listId: 'test_list_initial',
+    ownerId: 'local_user',
+    memberIds: ['local_user'],
+    name: 'Молоко',
+    quantity: '',
     category: 'food',
-    completed: false,
-    comment: '',
-    photoUrl: '',
-    priceMode: 'range',
-    priceExact: 0,
-    priceMin: 140,
-    priceMax: 170,
-  },
-  {
-    id: 'demo_item_5',
-    listId: 'demo_list_atb',
-    ownerId: 'demo_user',
-    memberIds: ['demo_user'],
-    name: 'Яйця курячі С0',
-    quantity: '10 шт',
-    category: 'food',
-    completed: true,
-    comment: '',
-    photoUrl: '',
-    priceMode: 'none',
-    priceExact: 0,
-    priceMin: 0,
-    priceMax: 0,
-  },
-  {
-    id: 'demo_item_6',
-    listId: 'demo_list_home',
-    ownerId: 'demo_user',
-    memberIds: ['demo_user'],
-    name: 'Капсули для прання без фосфатів',
-    quantity: '1 упаковка',
-    category: 'chemistry',
-    completed: false,
-    comment: 'Гіпоалергенні, без різкого запаху',
-    photoUrl: '',
-    priceMode: 'range',
-    priceExact: 0,
-    priceMin: 260,
-    priceMax: 320,
-  },
-  {
-    id: 'demo_item_7',
-    listId: 'demo_list_home',
-    ownerId: 'demo_user',
-    memberIds: ['demo_user'],
-    name: 'Паперові рушники',
-    quantity: '2 рулони',
-    category: 'chemistry',
     completed: false,
     comment: '',
     photoUrl: '',
@@ -276,22 +120,111 @@ const INITIAL_DEMO_ITEMS: ShoppingItem[] = [
     priceMax: 0,
   },
   {
-    id: 'demo_item_8',
-    listId: 'demo_list_personal',
-    ownerId: 'demo_user',
-    memberIds: ['demo_user'],
-    name: 'Шкарпетки бавовняні високі',
-    quantity: '3 пари',
-    category: 'clothes',
+    id: 'test_item_cheese',
+    listId: 'test_list_initial',
+    ownerId: 'local_user',
+    memberIds: ['local_user'],
+    name: 'Сир',
+    quantity: '',
+    category: 'food',
     completed: false,
-    comment: 'Розмір 39–41, темні або бежеві',
+    comment: '',
     photoUrl: '',
-    priceMode: 'exact',
-    priceExact: 180,
+    priceMode: 'none',
+    priceExact: 0,
     priceMin: 0,
     priceMax: 0,
   },
 ];
+
+function loadInitialLocalState(): {
+  lists: ShoppingList[];
+  items: ShoppingItem[];
+  catalog: CatalogProduct[];
+  selectedListId: string;
+} {
+  try {
+    const isInitialized =
+      window.localStorage.getItem(STORAGE_INIT_KEY) === 'true';
+    const rawLists = window.localStorage.getItem(STORAGE_LISTS_KEY);
+    const rawItems = window.localStorage.getItem(STORAGE_ITEMS_KEY);
+    const rawCatalog = window.localStorage.getItem(STORAGE_CATALOG_KEY);
+    const savedSelected = window.localStorage.getItem(
+      STORAGE_SELECTED_LIST_KEY
+    );
+
+    // Once initialized (or if local lists were ever saved), never re-add the starter list
+    if (isInitialized || rawLists !== null) {
+      const parsedLists = rawLists ? JSON.parse(rawLists) : [];
+      const parsedItems = rawItems ? JSON.parse(rawItems) : [];
+      const parsedCatalog = rawCatalog ? JSON.parse(rawCatalog) : [];
+
+      const safeLists: ShoppingList[] = Array.isArray(parsedLists)
+        ? parsedLists
+        : [];
+      const safeItems: ShoppingItem[] = Array.isArray(parsedItems)
+        ? parsedItems
+        : [];
+      const safeCatalog: CatalogProduct[] = Array.isArray(parsedCatalog)
+        ? parsedCatalog
+        : [];
+
+      let nextSelected = 'ALL';
+      if (
+        savedSelected === 'ALL' ||
+        (savedSelected && safeLists.some((l) => l.id === savedSelected))
+      ) {
+        nextSelected = savedSelected;
+      } else if (safeLists.length > 0) {
+        nextSelected = safeLists[0].id;
+      }
+
+      if (!isInitialized) {
+        window.localStorage.setItem(STORAGE_INIT_KEY, 'true');
+      }
+
+      return {
+        lists: safeLists,
+        items: safeItems,
+        catalog: safeCatalog,
+        selectedListId: nextSelected,
+      };
+    }
+
+    // First-ever launch: seed once with "Тестовий" (Хліб, Молоко, Сир) and persist immediately
+    window.localStorage.setItem(
+      STORAGE_LISTS_KEY,
+      JSON.stringify(INITIAL_DEMO_LISTS)
+    );
+    window.localStorage.setItem(
+      STORAGE_ITEMS_KEY,
+      JSON.stringify(INITIAL_DEMO_ITEMS)
+    );
+    window.localStorage.setItem(
+      STORAGE_CATALOG_KEY,
+      JSON.stringify(INITIAL_DEMO_CATALOG)
+    );
+    window.localStorage.setItem(
+      STORAGE_SELECTED_LIST_KEY,
+      INITIAL_DEMO_LISTS[0].id
+    );
+    window.localStorage.setItem(STORAGE_INIT_KEY, 'true');
+
+    return {
+      lists: INITIAL_DEMO_LISTS,
+      items: INITIAL_DEMO_ITEMS,
+      catalog: INITIAL_DEMO_CATALOG,
+      selectedListId: INITIAL_DEMO_LISTS[0].id,
+    };
+  } catch {
+    return {
+      lists: INITIAL_DEMO_LISTS,
+      items: INITIAL_DEMO_ITEMS,
+      catalog: INITIAL_DEMO_CATALOG,
+      selectedListId: INITIAL_DEMO_LISTS[0].id,
+    };
+  }
+}
 
 function makeId(prefix: string): string {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
@@ -315,9 +248,12 @@ export default function App() {
     saveStoredCategories(nextCategories);
   };
 
+  // Load persisted local data once (survives app restarts and APK updates)
+  const [initialLocalState] = useState(loadInitialLocalState);
+
   // Selected Shopping List ID ('ALL' = Загальний список)
   const [selectedListId, setSelectedListId] = useState<string>(
-    INITIAL_DEMO_LISTS[0].id
+    () => initialLocalState.selectedListId
   );
 
   // Burger menu & Three-dots menu & Add product (+) modal & Account (person icon) modal state
@@ -327,17 +263,57 @@ export default function App() {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
 
-  // Data state (Firestore when signed in, local demo state when signed out)
+  // Data state (Firestore when signed in, persisted localStorage state when signed out)
   const [cloudLists, setCloudLists] = useState<ShoppingList[]>([]);
   const [cloudItems, setCloudItems] = useState<ShoppingItem[]>([]);
   const [cloudCatalog, setCloudCatalog] = useState<CatalogProduct[]>([]);
 
-  const [demoLists, setDemoLists] =
-    useState<ShoppingList[]>(INITIAL_DEMO_LISTS);
-  const [demoItems, setDemoItems] =
-    useState<ShoppingItem[]>(INITIAL_DEMO_ITEMS);
-  const [demoCatalog, setDemoCatalog] =
-    useState<CatalogProduct[]>(INITIAL_DEMO_CATALOG);
+  const [demoLists, setDemoLists] = useState<ShoppingList[]>(
+    () => initialLocalState.lists
+  );
+  const [demoItems, setDemoItems] = useState<ShoppingItem[]>(
+    () => initialLocalState.items
+  );
+  const [demoCatalog, setDemoCatalog] = useState<CatalogProduct[]>(
+    () => initialLocalState.catalog
+  );
+
+  // Persist local data to localStorage on every change
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_INIT_KEY, 'true');
+      window.localStorage.setItem(STORAGE_LISTS_KEY, JSON.stringify(demoLists));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [demoLists]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_ITEMS_KEY, JSON.stringify(demoItems));
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [demoItems]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        STORAGE_CATALOG_KEY,
+        JSON.stringify(demoCatalog)
+      );
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [demoCatalog]);
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(STORAGE_SELECTED_LIST_KEY, selectedListId);
+    } catch {
+      // Ignore storage quota errors
+    }
+  }, [selectedListId]);
 
   // Quick-add product state (hidden behind '+'): defaults to 'food' ("Продукти")
   const [quickName, setQuickName] = useState('');
@@ -484,14 +460,22 @@ export default function App() {
 
   // Keep selectedListId valid
   useEffect(() => {
+    if (lists.length === 0) {
+      if (selectedListId !== 'ALL') {
+        setSelectedListId('ALL');
+      }
+      if (targetListForAllView !== '') {
+        setTargetListForAllView('');
+      }
+      return;
+    }
     if (
       selectedListId !== 'ALL' &&
-      lists.length > 0 &&
       !lists.some((l) => l.id === selectedListId)
     ) {
       setSelectedListId(lists[0].id);
     }
-    if (lists.length > 0 && !lists.some((l) => l.id === targetListForAllView)) {
+    if (!lists.some((l) => l.id === targetListForAllView)) {
       setTargetListForAllView(lists[0].id);
     }
   }, [lists, selectedListId, targetListForAllView]);
@@ -570,121 +554,41 @@ export default function App() {
     setSeedingCloud(true);
     try {
       const listId1 = makeId('list');
-      const listId2 = makeId('list');
       const ownerName = (user.displayName || user.email || 'Власник').slice(
         0,
         80
       );
 
       await setDoc(doc(db, 'lists', listId1), {
-        title: 'Сільпо / Продукти додому',
+        title: 'Тестовий',
         color: 'amber',
         ownerId: user.uid,
         ownerName,
-        isSharedWithFamily: true,
-        familyTags: ['Чоловік', 'Вся сім’я'],
+        isSharedWithFamily: false,
+        familyTags: [],
         memberIds: [user.uid],
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
       });
 
-      await setDoc(doc(db, 'lists', listId2), {
-        title: 'Побутова хімія та Дім',
-        color: 'emerald',
-        ownerId: user.uid,
-        ownerName,
-        isSharedWithFamily: true,
-        familyTags: ['Чоловік'],
-        memberIds: [user.uid],
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      const starterNames = ['Хліб', 'Молоко', 'Сир'];
 
-      for (const c of INITIAL_DEMO_CATALOG.slice(0, 4)) {
-        const cid = makeId('cat');
-        await setDoc(doc(db, 'catalog', cid), {
+      for (const name of starterNames) {
+        const iid = makeId('item');
+        await setDoc(doc(db, 'items', iid), {
+          listId: listId1,
           ownerId: user.uid,
           memberIds: [user.uid],
-          listType: c.listType,
-          productKeyword: c.productKeyword,
-          brandTitle: c.brandTitle,
-          category: c.category,
-          note: c.note,
-          photoUrl: c.photoUrl,
-          priceText: c.priceText,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      }
-
-      const starterItems = [
-        {
-          listId: listId1,
-          name: 'Масло вершкове',
-          quantity: '2 пачки',
+          name,
+          quantity: '',
           category: 'food' as CategoryKey,
-          comment:
-            'Натисни на «і» — там фото яке масло брати і яке НЕ купувати!',
-          photoUrl: '',
-          priceMode: 'range' as PriceMode,
-          priceExact: 0,
-          priceMin: 90,
-          priceMax: 115,
-        },
-        {
-          listId: listId1,
-          name: 'Хліб на заквасці',
-          quantity: '1 шт',
-          category: 'food' as CategoryKey,
-          comment: 'Свіжий гречаний з пекарні',
-          photoUrl: '/src/assets/images/bread_sourdough_loaf_1796626314779.jpg',
-          priceMode: 'exact' as PriceMode,
-          priceExact: 50,
-          priceMin: 0,
-          priceMax: 0,
-        },
-        {
-          listId: listId1,
-          name: 'Молоко 2.5%',
-          quantity: '2 л',
-          category: 'food' as CategoryKey,
+          completed: false,
           comment: '',
           photoUrl: '',
           priceMode: 'none' as PriceMode,
           priceExact: 0,
           priceMin: 0,
           priceMax: 0,
-        },
-        {
-          listId: listId2,
-          name: 'Капсули для прання',
-          quantity: '1 уп',
-          category: 'chemistry' as CategoryKey,
-          comment: 'Без фосфатів',
-          photoUrl: '',
-          priceMode: 'range' as PriceMode,
-          priceExact: 0,
-          priceMin: 260,
-          priceMax: 320,
-        },
-      ];
-
-      for (const st of starterItems) {
-        const iid = makeId('item');
-        await setDoc(doc(db, 'items', iid), {
-          listId: st.listId,
-          ownerId: user.uid,
-          memberIds: [user.uid],
-          name: st.name,
-          quantity: st.quantity,
-          category: st.category,
-          completed: false,
-          comment: st.comment,
-          photoUrl: st.photoUrl,
-          priceMode: st.priceMode,
-          priceExact: st.priceExact,
-          priceMin: st.priceMin,
-          priceMax: st.priceMax,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
@@ -932,11 +836,11 @@ export default function App() {
         );
       } else {
         const newList: ShoppingList = {
-          id: makeId('demo_list'),
+          id: makeId('list'),
           ...data,
-          ownerId: 'demo_user',
-          ownerName: 'Олена',
-          memberIds: ['demo_user'],
+          ownerId: 'local_user',
+          ownerName: 'Я',
+          memberIds: ['local_user'],
         };
         setDemoLists((prev) => [...prev, newList]);
         setSelectedListId(newList.id);
@@ -1231,7 +1135,7 @@ export default function App() {
             {user && lists.length === 0 && (
               <div className="p-4 sm:p-5 rounded-3xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 space-y-3">
                 <p className="text-sm text-stone-700 dark:text-stone-300 leading-relaxed">
-                  Ваш хмарний акаунт порожній. Завантажте готові приклади списків та карток «Масло (що брати / що НЕ брати)» або створіть власний список у меню.
+                  Ваш хмарний акаунт порожній. Створіть власний список або додайте тестовий список («Хліб», «Молоко», «Сир»).
                 </p>
                 <button
                   type="button"
@@ -1242,8 +1146,8 @@ export default function App() {
                   <Sparkles className="w-4 h-4 shrink-0" />
                   <span>
                     {seedingCloud
-                      ? 'Створення списків...'
-                      : 'Заповнити стартовими списками'}
+                      ? 'Створення списку...'
+                      : 'Створити список «Тестовий»'}
                   </span>
                 </button>
               </div>
@@ -1356,14 +1260,14 @@ export default function App() {
                         {/* 4. Видалити */}
                         <button
                           type="button"
-                          disabled={!activeList || lists.length <= 1}
+                          disabled={!activeList}
                           onClick={async () => {
-                            if (!activeList || lists.length <= 1) return;
+                            if (!activeList) return;
                             setMoreMenuOpen(false);
                             await handleDeleteList(activeList.id);
                           }}
                           className={`w-full px-5 py-3.5 text-left text-base font-normal transition-colors ${
-                            activeList && lists.length > 1
+                            activeList
                               ? 'text-stone-900 dark:text-stone-100 hover:bg-stone-100 dark:hover:bg-stone-800'
                               : 'text-stone-300 dark:text-stone-600 cursor-not-allowed'
                           }`}
@@ -1392,7 +1296,32 @@ export default function App() {
             </div>
 
             {/* Categorized Shopping Items List */}
-            {visibleItems.length === 0 ? (
+            {lists.length === 0 ? (
+              <div className="bg-white dark:bg-stone-900 rounded-3xl border border-stone-200 dark:border-stone-800 p-8 sm:p-10 text-center space-y-4">
+                <div className="w-12 h-12 rounded-2xl bg-amber-100 dark:bg-amber-950/60 text-amber-600 flex items-center justify-center mx-auto">
+                  <ShoppingBag className="w-6 h-6" />
+                </div>
+                <div className="space-y-1.5">
+                  <h3 className="text-base font-bold text-stone-900 dark:text-stone-100">
+                    Списків покупок поки немає
+                  </h3>
+                  <p className="text-xs text-stone-500 dark:text-stone-400 max-w-md mx-auto">
+                    Створіть свій новий список покупок, щоб додавати туди потрібні товари.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setEditingList(null);
+                    setListModalOpen(true);
+                  }}
+                  className="inline-flex h-11 px-5 rounded-2xl bg-amber-600 hover:bg-amber-700 text-white text-sm font-semibold items-center justify-center gap-2 transition-colors"
+                >
+                  <Plus className="w-4 h-4 stroke-[2.5]" />
+                  <span>Створити новий список</span>
+                </button>
+              </div>
+            ) : visibleItems.length === 0 ? (
               <div className="bg-white dark:bg-stone-900 rounded-3xl border border-stone-200 dark:border-stone-800 p-10 text-center space-y-4">
                 <div className="w-12 h-12 rounded-2xl bg-amber-100 dark:bg-amber-950/60 text-amber-600 flex items-center justify-center mx-auto">
                   <ShoppingBag className="w-6 h-6" />
@@ -1567,14 +1496,23 @@ export default function App() {
               </div>
             )}
 
-            {/* Single Floating '+' Button at the bottom to open Add Product Modal */}
+            {/* Single Floating '+' Button at the bottom to open Add Product Modal (or Create List if no lists exist) */}
             <button
               type="button"
               onClick={() => {
+                if (lists.length === 0) {
+                  setEditingList(null);
+                  setListModalOpen(true);
+                  return;
+                }
                 setSelectedCategory('food');
                 setAddProductOpen(true);
               }}
-              aria-label="Додати новий продукт"
+              aria-label={
+                lists.length === 0
+                  ? 'Створити новий список'
+                  : 'Додати новий продукт'
+              }
               className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] md:bottom-8 right-5 z-30 w-14 h-14 rounded-2xl bg-amber-600 hover:bg-amber-700 active:scale-95 text-white shadow-lg shadow-amber-600/25 flex items-center justify-center transition-all"
             >
               <Plus className="w-7 h-7 stroke-[2.5]" />
@@ -1841,7 +1779,7 @@ export default function App() {
                             : 'text-stone-500'
                         }`}
                       >
-                        Всі {lists.length} списки разом
+                        Усього списків: {lists.length}
                       </p>
                     </div>
                   </div>
@@ -2162,7 +2100,7 @@ export default function App() {
           setEditingList(null);
         }}
         onSave={handleSaveListSettings}
-        onDelete={lists.length > 1 ? handleDeleteList : undefined}
+        onDelete={handleDeleteList}
       />
     </div>
   );
