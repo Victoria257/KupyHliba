@@ -1,10 +1,16 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { Capacitor, registerPlugin } from '@capacitor/core';
 import {
   onAuthStateChanged,
   signInWithPopup,
+  signInWithRedirect,
+  getRedirectResult,
+  signInWithCredential,
+  GoogleAuthProvider,
   signOut,
   User,
 } from 'firebase/auth';
+import firebaseConfig from '../firebase-applet-config.json';
 import {
   collection,
   query,
@@ -34,6 +40,8 @@ import {
   MoreVertical,
   X,
   Smartphone,
+  Copy,
+  AlertCircle,
 } from 'lucide-react';
 import {
   db,
@@ -64,6 +72,24 @@ import { FamilySection } from './components/FamilySection';
 import { usePWAInstall } from './hooks/usePWAInstall';
 
 type ActiveSection = 'lists' | 'whitelist' | 'blacklist' | 'settings';
+
+interface NativeGoogleAuthPlugin {
+  signIn(options: { serverClientId: string }): Promise<{
+    idToken: string;
+    email?: string | null;
+    displayName?: string | null;
+  }>;
+  signOut(): Promise<void>;
+}
+
+const NativeGoogleAuth =
+  registerPlugin<NativeGoogleAuthPlugin>('NativeGoogleAuth');
+
+interface AndroidCertHint {
+  packageName?: string;
+  sha1?: string;
+  sha256?: string;
+}
 
 const STORAGE_INIT_KEY = 'kupykhliba_initialized_v1';
 const STORAGE_LISTS_KEY = 'kupykhliba_local_lists_v1';
@@ -329,6 +355,11 @@ export default function App() {
   const [listModalOpen, setListModalOpen] = useState(false);
   const [editingList, setEditingList] = useState<ShoppingList | null>(null);
   const [seedingCloud, setSeedingCloud] = useState(false);
+  const [signingIn, setSigningIn] = useState(false);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [androidCertHint, setAndroidCertHint] =
+    useState<AndroidCertHint | null>(null);
+  const [copiedCert, setCopiedCert] = useState(false);
 
   // Close 3-dots menu on outside click
   useEffect(() => {
@@ -346,12 +377,36 @@ export default function App() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [moreMenuOpen]);
 
-  // Auth listener
+  // Auth listener & redirect fallback result handler
   useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
       setUser(firebaseUser);
       setAuthReady(true);
+      if (firebaseUser) {
+        setAuthError(null);
+        setAndroidCertHint(null);
+      }
     });
+
+    if (!Capacitor.isNativePlatform()) {
+      getRedirectResult(auth)
+        .then((res) => {
+          if (res?.user) {
+            setAuthModalOpen(false);
+          }
+        })
+        .catch((err: unknown) => {
+          const code = (err as { code?: string })?.code || '';
+          if (code === 'auth/unauthorized-domain') {
+            setAuthError(
+              `Домен «${window.location.hostname}» не додано до дозволених у Firebase Auth.`
+            );
+          } else if (code && code !== 'auth/popup-closed-by-user') {
+            setAuthError(`Помилка входу через Google (${code}).`);
+          }
+        });
+    }
+
     return unsubscribe;
   }, []);
 
@@ -541,11 +596,103 @@ export default function App() {
 
   // Handlers
   const handleSignIn = async () => {
+    if (signingIn) return;
+    setSigningIn(true);
+    setAuthError(null);
+    setAndroidCertHint(null);
+    setCopiedCert(false);
+
     try {
+      if (Capacitor.isNativePlatform()) {
+        const res = await NativeGoogleAuth.signIn({
+          serverClientId: firebaseConfig.oAuthClientId,
+        });
+        const credential = GoogleAuthProvider.credential(res.idToken);
+        await signInWithCredential(auth, credential);
+        setAuthModalOpen(false);
+        return;
+      }
+
       await signInWithPopup(auth, googleProvider);
       setAuthModalOpen(false);
-    } catch (err) {
-      console.error('Sign-in error:', err);
+    } catch (err: unknown) {
+      const errorObj = err as {
+        code?: string;
+        message?: string;
+        data?: {
+          statusCode?: number;
+          packageName?: string;
+          sha1?: string;
+          sha256?: string;
+        };
+      };
+      const code = String(errorObj?.code || '');
+      const statusCode = errorObj?.data?.statusCode;
+
+      if (Capacitor.isNativePlatform()) {
+        if (code === '12501' || statusCode === 12501) {
+          setAuthError('Вхід через Google скасовано.');
+        } else if (code === '7' || statusCode === 7) {
+          setAuthError(
+            'Немає підключення до інтернету. Перевірте мережу та спробуйте ще раз.'
+          );
+        } else if (code === '10' || statusCode === 10) {
+          setAuthError(
+            'Для входу через Google у цьому APK потрібно додати SHA-1 відбиток підпису додатку в налаштування Firebase.'
+          );
+          if (errorObj?.data?.sha1 || errorObj?.data?.sha256) {
+            setAndroidCertHint({
+              packageName: errorObj.data.packageName,
+              sha1: errorObj.data.sha1,
+              sha256: errorObj.data.sha256,
+            });
+          }
+        } else {
+          setAuthError(
+            errorObj?.message ||
+              `Не вдалося увійти через Google (${code || 'невідома помилка'}).`
+          );
+        }
+        return;
+      }
+
+      if (
+        code === 'auth/popup-blocked' ||
+        code === 'auth/operation-not-supported-in-this-environment'
+      ) {
+        const inIframe = window.self !== window.top;
+        if (!inIframe) {
+          try {
+            await signInWithRedirect(auth, googleProvider);
+            return;
+          } catch (redirErr) {
+            console.error('Redirect sign-in error:', redirErr);
+          }
+        }
+        setAuthError(
+          'Браузер заблокував вікно входу Google. Дозвольте спливаючі вікна для цього сайту або відкрийте додаток у новій вкладці браузера.'
+        );
+      } else if (
+        code === 'auth/popup-closed-by-user' ||
+        code === 'auth/cancelled-popup-request'
+      ) {
+        setAuthError('Вікно входу було закрито до завершення авторизації.');
+      } else if (code === 'auth/unauthorized-domain') {
+        setAuthError(
+          `Домен «${window.location.hostname}» не дозволено для авторизації в Firebase Authentication.`
+        );
+      } else if (code === 'auth/network-request-failed') {
+        setAuthError(
+          'Помилка мережі. Перевірте інтернет-з’єднання та спробуйте ще раз.'
+        );
+      } else {
+        console.error('Sign-in error:', err);
+        setAuthError(
+          `Не вдалося увійти через Google${code ? ` (${code})` : ''}.`
+        );
+      }
+    } finally {
+      setSigningIn(false);
     }
   };
 
@@ -1662,6 +1809,9 @@ export default function App() {
                   type="button"
                   onClick={async () => {
                     await signOut(auth);
+                    if (Capacitor.isNativePlatform()) {
+                      NativeGoogleAuth.signOut().catch(() => {});
+                    }
                     setAuthModalOpen(false);
                   }}
                   className="w-full h-12 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
@@ -1676,18 +1826,75 @@ export default function App() {
                   Увійдіть в акаунт, щоб синхронізувати списки покупок у реальному часі та ділитися доступом із сім’єю:
                 </p>
 
+                {authError && (
+                  <div className="p-3.5 rounded-2xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-800/70 space-y-2">
+                    <div className="flex items-start gap-2 text-xs text-rose-800 dark:text-rose-200 leading-relaxed">
+                      <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-rose-600 dark:text-rose-400" />
+                      <span>{authError}</span>
+                    </div>
+
+                    {androidCertHint && (androidCertHint.sha1 || androidCertHint.sha256) && (
+                      <div className="pt-1.5 border-t border-rose-200/70 dark:border-rose-800/60 space-y-1.5">
+                        <p className="text-[11px] font-mono text-rose-900 dark:text-rose-200 break-all">
+                          {androidCertHint.packageName ? `Package: ${androidCertHint.packageName}\n` : ''}
+                          {androidCertHint.sha1 ? `SHA-1: ${androidCertHint.sha1}` : ''}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            const txt = [
+                              androidCertHint.packageName
+                                ? `Package: ${androidCertHint.packageName}`
+                                : '',
+                              androidCertHint.sha1
+                                ? `SHA-1: ${androidCertHint.sha1}`
+                                : '',
+                              androidCertHint.sha256
+                                ? `SHA-256: ${androidCertHint.sha256}`
+                                : '',
+                            ]
+                              .filter(Boolean)
+                              .join('\n');
+                            try {
+                              await navigator.clipboard.writeText(txt);
+                              setCopiedCert(true);
+                              setTimeout(() => setCopiedCert(false), 2500);
+                            } catch {
+                              // Ignore clipboard errors
+                            }
+                          }}
+                          className="h-8 px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] font-semibold inline-flex items-center gap-1.5 transition-colors"
+                        >
+                          <Copy className="w-3.5 h-3.5" />
+                          <span>
+                            {copiedCert
+                              ? 'Скопійовано!'
+                              : 'Скопіювати SHA-1 і SHA-256'}
+                          </span>
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 <button
                   type="button"
+                  disabled={signingIn}
                   onClick={handleSignIn}
-                  className="w-full h-12 rounded-2xl bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 text-sm font-semibold flex items-center justify-center gap-2.5 hover:opacity-90 transition-opacity"
+                  className="w-full h-12 rounded-2xl bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 text-sm font-semibold flex items-center justify-center gap-2.5 hover:opacity-90 disabled:opacity-60 transition-opacity"
                 >
                   <UserIcon className="w-4 h-4" />
-                  <span>Увійти через Google</span>
+                  <span>
+                    {signingIn ? 'Виконується вхід...' : 'Увійти через Google'}
+                  </span>
                 </button>
 
                 <button
                   type="button"
-                  onClick={() => setAuthModalOpen(false)}
+                  onClick={() => {
+                    setAuthError(null);
+                    setAuthModalOpen(false);
+                  }}
                   className="w-full h-11 rounded-2xl border border-stone-300 dark:border-stone-700 text-xs font-semibold text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
                 >
                   Продовжити локально без авторизації
