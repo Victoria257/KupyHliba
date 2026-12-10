@@ -12,6 +12,7 @@ import {
 import {
   ShoppingItem,
   CatalogProduct,
+  CategoryMeta,
   CATEGORIES,
   formatPriceItem,
   findMatchingCatalogProducts,
@@ -22,6 +23,7 @@ interface ShareModalProps {
   listTitle: string;
   items: ShoppingItem[];
   catalog: CatalogProduct[];
+  categories?: CategoryMeta[];
   onClose: () => void;
 }
 
@@ -30,6 +32,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   listTitle,
   items,
   catalog,
+  categories = CATEGORIES,
   onClose,
 }) => {
   const [mode, setMode] = useState<'all' | 'select'>('all');
@@ -53,18 +56,25 @@ export const ShareModal: React.FC<ShareModalProps> = ({
     return items.filter((i) => selectedIds.has(i.id));
   }, [mode, items, selectedIds]);
 
+  const trimmedTitle = listTitle.trim();
+  const hideListTitle =
+    !trimmedTitle || trimmedTitle.toLowerCase() === 'основний';
+
   const formattedText = useMemo(() => {
     if (itemsToShare.length === 0) {
-      return `Список покупок «${listTitle}» порожній.`;
+      return hideListTitle
+        ? 'Список покупок порожній.'
+        : `Список покупок «${trimmedTitle}» порожній.`;
     }
 
-    const lines: string[] = [`🛒 КупиХліба — ${listTitle}:`];
+    const headerLine = hideListTitle
+      ? '🛒 КупиХліба:'
+      : `🛒 КупиХліба — ${trimmedTitle}:`;
+    const lines: string[] = [headerLine];
 
-    for (const cat of CATEGORIES) {
-      const catItems = itemsToShare.filter((i) => i.category === cat.key);
-      if (catItems.length === 0) continue;
-
-      lines.push(`\n▪ ${cat.shortLabel.toUpperCase()}:`);
+    const appendCategorySection = (label: string, catItems: ShoppingItem[]) => {
+      if (catItems.length === 0) return;
+      lines.push(`\n▪ ${label.toUpperCase()}:`);
       for (const item of catItems) {
         const statusMark = item.completed ? '✓' : '☐';
         const qtyPart = item.quantity ? ` (${item.quantity})` : '';
@@ -97,10 +107,25 @@ export const ShareModal: React.FC<ShareModalProps> = ({
           }
         }
       }
+    };
+
+    const renderedItemIds = new Set<string>();
+    for (const cat of categories) {
+      const catItems = itemsToShare.filter((i) => i.category === cat.key);
+      if (catItems.length === 0) continue;
+      for (const it of catItems) renderedItemIds.add(it.id);
+      appendCategorySection(cat.shortLabel || cat.label, catItems);
+    }
+
+    const uncategorizedItems = itemsToShare.filter(
+      (i) => !renderedItemIds.has(i.id)
+    );
+    if (uncategorizedItems.length > 0) {
+      appendCategorySection('Інше', uncategorizedItems);
     }
 
     return lines.join('\n');
-  }, [itemsToShare, listTitle, includeHints, catalog]);
+  }, [itemsToShare, trimmedTitle, hideListTitle, includeHints, catalog, categories]);
 
   if (!isOpen) return null;
 
@@ -130,7 +155,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
     if (navigator.share) {
       try {
         await navigator.share({
-          title: `КупиХліба: ${listTitle}`,
+          title: hideListTitle ? 'КупиХліба' : `КупиХліба: ${trimmedTitle}`,
           text: formattedText,
         });
       } catch {
@@ -142,7 +167,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   };
 
   const encodedText = encodeURIComponent(formattedText);
-  const telegramUrl = `https://t.me/share/url?url=${encodeURIComponent(window.location.origin)}&text=${encodedText}`;
+  const telegramUrl = `tg://msg?text=${encodedText}`;
   const whatsappUrl = `https://api.whatsapp.com/send?text=${encodedText}`;
   const viberUrl = `viber://forward?text=${encodedText}`;
 
@@ -163,9 +188,11 @@ export const ShareModal: React.FC<ShareModalProps> = ({
             <h2 className="text-lg font-bold text-stone-900 dark:text-stone-100">
               Поділитись списком у месенджері
             </h2>
-            <p className="text-xs text-stone-500 dark:text-stone-400">
-              {listTitle}
-            </p>
+            {!hideListTitle && (
+              <p className="text-xs text-stone-500 dark:text-stone-400">
+                {trimmedTitle}
+              </p>
+            )}
           </div>
           <button
             onClick={onClose}
@@ -318,8 +345,6 @@ export const ShareModal: React.FC<ShareModalProps> = ({
             <div className="grid grid-cols-3 gap-2">
               <a
                 href={telegramUrl}
-                target="_blank"
-                rel="noopener noreferrer"
                 className="h-11 rounded-xl bg-sky-600 hover:bg-sky-700 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
               >
                 <Send className="w-3.5 h-3.5" />

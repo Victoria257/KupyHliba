@@ -12,6 +12,7 @@ import {
 import {
   ShoppingItem,
   CatalogProduct,
+  CategoryMeta,
   CATEGORIES,
   formatPriceItem,
   hasItemAdditionalInfo,
@@ -22,6 +23,7 @@ interface ItemInfoModalProps {
   item: ShoppingItem | null;
   listTitle?: string;
   catalog: CatalogProduct[];
+  categories?: CategoryMeta[];
   onClose: () => void;
   onEditItem: (item: ShoppingItem) => void;
 }
@@ -30,6 +32,7 @@ export const ItemInfoModal: React.FC<ItemInfoModalProps> = ({
   item,
   listTitle,
   catalog,
+  categories = CATEGORIES,
   onClose,
   onEditItem,
 }) => {
@@ -46,7 +49,9 @@ export const ItemInfoModal: React.FC<ItemInfoModalProps> = ({
     item.priceMax
   );
   const categoryMeta =
-    CATEGORIES.find((c) => c.key === item.category) || CATEGORIES[0];
+    categories.find((c) => c.key === item.category) ||
+    categories[0] ||
+    CATEGORIES[0];
 
   return (
     <div

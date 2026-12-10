@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import {
   Users,
   Copy,
@@ -12,6 +12,7 @@ import {
   Pencil,
   Trash2,
   RotateCcw,
+  GripVertical,
 } from 'lucide-react';
 import {
   ShoppingList,
@@ -43,6 +44,13 @@ export const FamilySection: React.FC<FamilySectionProps> = ({
   const [editingCatName, setEditingCatName] = useState('');
   const [editingCatColorIdx, setEditingCatColorIdx] = useState(0);
 
+  // Drag-and-drop reorder state (pointer-based for Android touch + desktop)
+  const [draggingCatKey, setDraggingCatKey] = useState<string | null>(null);
+  const [dragOrder, setDragOrder] = useState<CategoryMeta[] | null>(null);
+  const dragOrderRef = useRef<CategoryMeta[] | null>(null);
+  const draggingKeyRef = useRef<string | null>(null);
+  const rowRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
   // Family join state
   const [joinCode, setJoinCode] = useState('');
   const [joining, setJoining] = useState(false);
@@ -51,6 +59,115 @@ export const FamilySection: React.FC<FamilySectionProps> = ({
     text: string;
   } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+
+  const displayedCategories = dragOrder ?? categories;
+
+  const finishCategoryDrag = useCallback(() => {
+    const activeKey = draggingKeyRef.current;
+    const finalOrder = dragOrderRef.current;
+    draggingKeyRef.current = null;
+    dragOrderRef.current = null;
+    setDraggingCatKey(null);
+    setDragOrder(null);
+
+    if (activeKey && finalOrder) {
+      const prevKeys = categories.map((c) => c.key).join('|');
+      const nextKeys = finalOrder.map((c) => c.key).join('|');
+      if (prevKeys !== nextKeys) {
+        onUpdateCategories(finalOrder);
+      }
+    }
+  }, [categories, onUpdateCategories]);
+
+  useEffect(() => {
+    if (!draggingCatKey) return;
+
+    const handlePointerMove = (e: PointerEvent) => {
+      const activeKey = draggingKeyRef.current;
+      const currentOrder = dragOrderRef.current;
+      if (!activeKey || !currentOrder) return;
+
+      const currentIdx = currentOrder.findIndex((c) => c.key === activeKey);
+      if (currentIdx === -1) return;
+
+      const pointerY = e.clientY;
+      let targetIdx = currentIdx;
+
+      // Check row above with slight hysteresis to avoid jitter
+      if (currentIdx > 0) {
+        const prevCat = currentOrder[currentIdx - 1];
+        const prevEl = rowRefs.current[prevCat.key];
+        if (prevEl) {
+          const rect = prevEl.getBoundingClientRect();
+          if (pointerY < rect.top + rect.height * 0.5) {
+            targetIdx = currentIdx - 1;
+          }
+        }
+      }
+
+      // Check row below
+      if (targetIdx === currentIdx && currentIdx < currentOrder.length - 1) {
+        const nextCat = currentOrder[currentIdx + 1];
+        const nextEl = rowRefs.current[nextCat.key];
+        if (nextEl) {
+          const rect = nextEl.getBoundingClientRect();
+          if (pointerY > rect.top + rect.height * 0.5) {
+            targetIdx = currentIdx + 1;
+          }
+        }
+      }
+
+      if (targetIdx !== currentIdx) {
+        const nextOrder = [...currentOrder];
+        const [moved] = nextOrder.splice(currentIdx, 1);
+        nextOrder.splice(targetIdx, 0, moved);
+        dragOrderRef.current = nextOrder;
+        setDragOrder(nextOrder);
+      }
+    };
+
+    const handleTouchMove = (e: TouchEvent) => {
+      // Prevent page scroll while actively dragging a category row
+      if (draggingKeyRef.current) {
+        e.preventDefault();
+      }
+    };
+
+    const handlePointerEnd = () => {
+      finishCategoryDrag();
+    };
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerup', handlePointerEnd);
+    window.addEventListener('pointercancel', handlePointerEnd);
+    window.addEventListener('touchmove', handleTouchMove, { passive: false });
+
+    return () => {
+      window.removeEventListener('pointermove', handlePointerMove);
+      window.removeEventListener('pointerup', handlePointerEnd);
+      window.removeEventListener('pointercancel', handlePointerEnd);
+      window.removeEventListener('touchmove', handleTouchMove);
+    };
+  }, [draggingCatKey, finishCategoryDrag]);
+
+  const startCategoryDrag = (
+    e: React.PointerEvent<HTMLElement>,
+    catKey: string
+  ) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (editingCatKey) return;
+    e.preventDefault();
+    try {
+      e.currentTarget.setPointerCapture(e.pointerId);
+    } catch {
+      // ignore if pointer capture is unavailable
+    }
+    const initialOrder = [...categories];
+    draggingKeyRef.current = catKey;
+    dragOrderRef.current = initialOrder;
+    setDraggingCatKey(catKey);
+    setDragOrder(initialOrder);
+  };
 
   const handleAddCategory = (e: React.FormEvent) => {
     e.preventDefault();
@@ -141,7 +258,7 @@ export const FamilySection: React.FC<FamilySectionProps> = ({
         </div>
       </div>
 
-      {/* SECTION 1: Category Management (Add & Rename Categories) */}
+      {/* SECTION 1: Category Management (Add, Reorder & Rename Categories) */}
       <div className="bg-white dark:bg-stone-900 rounded-3xl border border-stone-200 dark:border-stone-800 p-4 sm:p-6 space-y-4 sm:space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="flex items-center gap-2.5 min-w-0">
@@ -151,7 +268,7 @@ export const FamilySection: React.FC<FamilySectionProps> = ({
                 Категорії товарів
               </h3>
               <p className="text-xs text-stone-500 dark:text-stone-400">
-                Змінюйте назви або додавайте нові групи для списку покупок
+                Натисніть і потягніть категорію, щоб змінити порядок, або редагуйте назви
               </p>
             </div>
           </div>
@@ -212,14 +329,22 @@ export const FamilySection: React.FC<FamilySectionProps> = ({
           </div>
         </form>
 
-        {/* Existing Categories List with Rename & Color Picker */}
+        {/* Existing Categories List with Drag Reorder, Rename & Color Picker */}
         <div className="divide-y divide-stone-100 dark:divide-stone-800 rounded-2xl border border-stone-200 dark:border-stone-800 overflow-hidden">
-          {categories.map((cat) => {
+          {displayedCategories.map((cat) => {
             const isEditing = editingCatKey === cat.key;
+            const isDragging = draggingCatKey === cat.key;
             return (
               <div
                 key={cat.key}
-                className="p-3 sm:p-3.5 bg-white dark:bg-stone-900 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5"
+                ref={(el) => {
+                  rowRefs.current[cat.key] = el;
+                }}
+                className={`p-3 sm:p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 transition-all ${
+                  isDragging
+                    ? 'bg-amber-50 dark:bg-amber-950/60 ring-2 ring-inset ring-amber-500 shadow-md scale-[1.01] relative z-10'
+                    : 'bg-white dark:bg-stone-900'
+                }`}
               >
                 {isEditing ? (
                   <div className="flex-1 flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5 min-w-0">
@@ -264,7 +389,12 @@ export const FamilySection: React.FC<FamilySectionProps> = ({
                   </div>
                 ) : (
                   <div className="flex items-center justify-between gap-2 w-full min-w-0">
-                    <div className="flex items-center gap-2 min-w-0">
+                    <div
+                      onPointerDown={(e) => startCategoryDrag(e, cat.key)}
+                      title="Потягніть, щоб перемістити категорію"
+                      className="flex items-center gap-1.5 min-w-0 py-1 pr-2 touch-none select-none cursor-grab active:cursor-grabbing"
+                    >
+                      <GripVertical className="w-4 h-4 text-stone-400 dark:text-stone-500 shrink-0" />
                       <span
                         className={`px-3 py-1 rounded-lg text-xs font-bold border truncate ${cat.headerBgClass} ${cat.headerTextClass}`}
                       >

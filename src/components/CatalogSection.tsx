@@ -11,6 +11,7 @@ import {
 import {
   CatalogProduct,
   CategoryKey,
+  CategoryMeta,
   CATEGORIES,
   PRESET_PHOTOS,
   compressImageFile,
@@ -20,6 +21,7 @@ import { ResilientImage } from './ResilientImage';
 interface CatalogSectionProps {
   listType: 'whitelist' | 'blacklist';
   catalog: CatalogProduct[];
+  categories?: CategoryMeta[];
   onAddCatalogProduct: (data: {
     listType: 'whitelist' | 'blacklist';
     productKeyword: string;
@@ -36,6 +38,7 @@ interface CatalogSectionProps {
 export const CatalogSection: React.FC<CatalogSectionProps> = ({
   listType,
   catalog,
+  categories = CATEGORIES,
   onAddCatalogProduct,
   onDeleteCatalogProduct,
   onQuickAddToShoppingList,
@@ -208,7 +211,7 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
                 Група товарів
               </label>
               <div className="flex flex-wrap gap-1.5">
-                {CATEGORIES.map((c) => (
+                {categories.map((c) => (
                   <button
                     key={c.key}
                     type="button"
@@ -339,7 +342,9 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
         {filtered.map((item) => {
           const catMeta =
-            CATEGORIES.find((c) => c.key === item.category) || CATEGORIES[0];
+            categories.find((c) => c.key === item.category) ||
+            categories[0] ||
+            CATEGORIES[0];
           return (
             <div
               key={item.id}

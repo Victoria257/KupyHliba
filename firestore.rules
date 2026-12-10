@@ -168,9 +168,66 @@ service cloud.firestore {
       allow delete: if isVerifiedUser() &&
         isValidId(listId) &&
         existing().ownerId == request.auth.uid;
+
+      // Subcollection: /lists/{listId}/items/{itemId}
+      match /items/{itemId} {
+        allow get: if isSignedIn() && isValidId(listId) && isValidId(itemId) && (
+          existing().ownerId == request.auth.uid ||
+          request.auth.uid == get(/databases/$(database)/documents/lists/$(listId)).data.ownerId ||
+          request.auth.uid in get(/databases/$(database)/documents/lists/$(listId)).data.memberIds
+        );
+
+        allow list: if isSignedIn() && (
+          request.auth.uid == get(/databases/$(database)/documents/lists/$(listId)).data.ownerId ||
+          request.auth.uid in get(/databases/$(database)/documents/lists/$(listId)).data.memberIds
+        );
+
+        allow create: if isVerifiedUser() &&
+          isValidId(listId) &&
+          isValidId(itemId) &&
+          isValidShoppingItem(incoming()) &&
+          incoming().listId == listId &&
+          incoming().ownerId == request.auth.uid &&
+          request.auth.uid in incoming().memberIds &&
+          incoming().createdAt == request.time &&
+          incoming().updatedAt == request.time &&
+          exists(/databases/$(database)/documents/lists/$(listId)) && (
+            request.auth.uid == get(/databases/$(database)/documents/lists/$(listId)).data.ownerId ||
+            request.auth.uid in get(/databases/$(database)/documents/lists/$(listId)).data.memberIds
+          );
+
+        allow update: if isVerifiedUser() &&
+          isValidId(listId) &&
+          isValidId(itemId) &&
+          isValidShoppingItem(incoming()) &&
+          incoming().listId == existing().listId &&
+          incoming().listId == listId &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().createdAt == existing().createdAt &&
+          incoming().updatedAt == request.time && (
+            request.auth.uid == get(/databases/$(database)/documents/lists/$(listId)).data.ownerId ||
+            request.auth.uid in get(/databases/$(database)/documents/lists/$(listId)).data.memberIds
+          ) && (
+            // Action 1: Toggle completion status in real time
+            incoming().diff(existing()).affectedKeys().hasOnly(['completed', 'updatedAt']) ||
+            // Action 2: Edit item details (name, quantity, category, comment, photoUrl, price, memberIds)
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'name', 'quantity', 'category', 'completed', 'comment', 'photoUrl',
+              'priceMode', 'priceExact', 'priceMin', 'priceMax', 'memberIds', 'updatedAt'
+            ])
+          );
+
+        allow delete: if isVerifiedUser() &&
+          isValidId(listId) &&
+          isValidId(itemId) && (
+            existing().ownerId == request.auth.uid ||
+            request.auth.uid == get(/databases/$(database)/documents/lists/$(listId)).data.ownerId ||
+            request.auth.uid in get(/databases/$(database)/documents/lists/$(listId)).data.memberIds
+          );
+      }
     }
 
-    // Collection: /items/{itemId}
+    // Collection: /items/{itemId} (Legacy top-level items for migration & compatibility)
     match /items/{itemId} {
       allow get: if isSignedIn() && isValidId(itemId) && (
         existing().ownerId == request.auth.uid ||

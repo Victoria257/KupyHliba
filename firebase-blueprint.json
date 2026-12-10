@@ -254,9 +254,13 @@
       "schema": { "$ref": "#/entities/ShoppingList" },
       "description": "Shopping lists owned or shared with family members"
     },
+    "/lists/{listId}/items/{itemId}": {
+      "schema": { "$ref": "#/entities/ShoppingItem" },
+      "description": "Shopping items scoped inside their parent shopping list so all list members see the full list"
+    },
     "/items/{itemId}": {
       "schema": { "$ref": "#/entities/ShoppingItem" },
-      "description": "Individual shopping items belonging to shopping lists"
+      "description": "Legacy top-level shopping items kept for backward-compatible migration"
     },
     "/catalog/{catalogId}": {
       "schema": { "$ref": "#/entities/CatalogProduct" },
