@@ -94,6 +94,8 @@ const STORAGE_LISTS_KEY = 'kupykhliba_local_lists_v1';
 const STORAGE_ITEMS_KEY = 'kupykhliba_local_items_v1';
 const STORAGE_CATALOG_KEY = 'kupykhliba_local_catalog_v1';
 const STORAGE_SELECTED_LIST_KEY = 'kupykhliba_selected_list_v1';
+const STORAGE_LAST_UID_KEY = 'kupykhliba_last_uid_v1';
+const STORAGE_CLOUD_CACHE_PREFIX = 'kupykhliba_cloud_cache_v1_';
 
 const INITIAL_DEMO_LISTS: ShoppingList[] = [
   {
@@ -250,6 +252,65 @@ function loadInitialLocalState(): {
   }
 }
 
+interface CachedCloudState {
+  lists: ShoppingList[];
+  items: ShoppingItem[];
+  catalog: CatalogProduct[];
+  selectedListId?: string;
+}
+
+function getLastSignedInUid(): string | null {
+  try {
+    return window.localStorage.getItem(STORAGE_LAST_UID_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function setLastSignedInUid(uid: string | null) {
+  try {
+    if (uid) {
+      window.localStorage.setItem(STORAGE_LAST_UID_KEY, uid);
+    } else {
+      window.localStorage.removeItem(STORAGE_LAST_UID_KEY);
+    }
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function loadCachedCloudState(uid: string): CachedCloudState | null {
+  try {
+    const raw = window.localStorage.getItem(
+      `${STORAGE_CLOUD_CACHE_PREFIX}${uid}`
+    );
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CachedCloudState>;
+    return {
+      lists: Array.isArray(parsed.lists) ? parsed.lists : [],
+      items: Array.isArray(parsed.items) ? parsed.items : [],
+      catalog: Array.isArray(parsed.catalog) ? parsed.catalog : [],
+      selectedListId:
+        typeof parsed.selectedListId === 'string'
+          ? parsed.selectedListId
+          : undefined,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveCachedCloudState(uid: string, state: CachedCloudState) {
+  try {
+    window.localStorage.setItem(
+      `${STORAGE_CLOUD_CACHE_PREFIX}${uid}`,
+      JSON.stringify(state)
+    );
+  } catch {
+    // Ignore storage quota errors
+  }
+}
+
 function makeId(prefix: string): string {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 }
@@ -274,10 +335,15 @@ export default function App() {
 
   // Load persisted local data once (survives app restarts and APK updates)
   const [initialLocalState] = useState(loadInitialLocalState);
+  const [initialLastUid] = useState(getLastSignedInUid);
+  const [initialCloudCache] = useState(() =>
+    initialLastUid ? loadCachedCloudState(initialLastUid) : null
+  );
 
   // Selected Shopping List ID ('ALL' = Загальний список)
   const [selectedListId, setSelectedListId] = useState<string>(
-    () => initialLocalState.selectedListId
+    () =>
+      initialCloudCache?.selectedListId ?? initialLocalState.selectedListId
   );
 
   // Burger menu & Three-dots menu & Add product (+) modal & Account (person icon) modal state
@@ -287,10 +353,19 @@ export default function App() {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
 
-  // Data state (Firestore when signed in, persisted localStorage state when signed out)
-  const [cloudLists, setCloudLists] = useState<ShoppingList[]>([]);
-  const [cloudItems, setCloudItems] = useState<ShoppingItem[]>([]);
-  const [cloudCatalog, setCloudCatalog] = useState<CatalogProduct[]>([]);
+  // Data state (Firestore + local phone cache when signed in, localStorage when signed out)
+  const [cloudLists, setCloudLists] = useState<ShoppingList[]>(
+    () => initialCloudCache?.lists ?? []
+  );
+  const [cloudItems, setCloudItems] = useState<ShoppingItem[]>(
+    () => initialCloudCache?.items ?? []
+  );
+  const [cloudCatalog, setCloudCatalog] = useState<CatalogProduct[]>(
+    () => initialCloudCache?.catalog ?? []
+  );
+  const [cloudListsLoaded, setCloudListsLoaded] = useState(false);
+  const [cloudItemsLoaded, setCloudItemsLoaded] = useState(false);
+  const [cloudCatalogLoaded, setCloudCatalogLoaded] = useState(false);
 
   const [demoLists, setDemoLists] = useState<ShoppingList[]>(
     () => initialLocalState.lists
@@ -301,6 +376,8 @@ export default function App() {
   const [demoCatalog, setDemoCatalog] = useState<CatalogProduct[]>(
     () => initialLocalState.catalog
   );
+
+  const isCloudMode = Boolean(user) || (!authReady && Boolean(initialLastUid));
 
   // Persist local data to localStorage on every change
   useEffect(() => {
@@ -332,12 +409,13 @@ export default function App() {
   }, [demoCatalog]);
 
   useEffect(() => {
+    if (isCloudMode) return;
     try {
       window.localStorage.setItem(STORAGE_SELECTED_LIST_KEY, selectedListId);
     } catch {
       // Ignore storage quota errors
     }
-  }, [selectedListId]);
+  }, [isCloudMode, selectedListId]);
 
   // Quick-add product state (hidden behind '+'): defaults to 'food' ("Продукти")
   const [quickName, setQuickName] = useState('');
@@ -381,15 +459,30 @@ export default function App() {
       setUser(firebaseUser);
       setAuthReady(true);
       if (firebaseUser) {
+        setLastSignedInUid(firebaseUser.uid);
         setAuthError(null);
         setAndroidCertHint(null);
+        const cached = loadCachedCloudState(firebaseUser.uid);
+        if (cached && firebaseUser.uid !== initialLastUid) {
+          setCloudLists(cached.lists);
+          setCloudItems(cached.items);
+          setCloudCatalog(cached.catalog);
+          if (cached.selectedListId) {
+            setSelectedListId(cached.selectedListId);
+          }
+        }
+      } else {
+        setLastSignedInUid(null);
+        setCloudListsLoaded(false);
+        setCloudItemsLoaded(false);
+        setCloudCatalogLoaded(false);
       }
     });
 
     return unsubscribe;
-  }, []);
+  }, [initialLastUid]);
 
-  // Firestore real-time listeners when authenticated
+  // Firestore real-time listeners when authenticated (syncs in background; cached locally on phone)
   const uid = user?.uid;
 
   useEffect(() => {
@@ -417,6 +510,7 @@ export default function App() {
           };
         });
         setCloudLists(loaded);
+        setCloudListsLoaded(true);
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'lists')
     );
@@ -449,6 +543,7 @@ export default function App() {
           };
         });
         setCloudItems(loaded);
+        setCloudItemsLoaded(true);
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'items')
     );
@@ -477,6 +572,7 @@ export default function App() {
           };
         });
         setCloudCatalog(loaded);
+        setCloudCatalogLoaded(true);
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'catalog')
     );
@@ -488,12 +584,44 @@ export default function App() {
     };
   }, [authReady, uid]);
 
-  const lists = user ? cloudLists : demoLists;
-  const items = user ? cloudItems : demoItems;
-  const catalog = user ? cloudCatalog : demoCatalog;
-
-  // Keep selectedListId valid
+  // Persist cloud data snapshot locally on phone so next launch renders instantly (0ms)
   useEffect(() => {
+    if (!uid) return;
+    if (
+      !cloudListsLoaded &&
+      !cloudItemsLoaded &&
+      !cloudCatalogLoaded &&
+      cloudLists.length === 0 &&
+      cloudItems.length === 0
+    ) {
+      return;
+    }
+    saveCachedCloudState(uid, {
+      lists: cloudLists,
+      items: cloudItems,
+      catalog: cloudCatalog,
+      selectedListId,
+    });
+  }, [
+    uid,
+    cloudLists,
+    cloudItems,
+    cloudCatalog,
+    selectedListId,
+    cloudListsLoaded,
+    cloudItemsLoaded,
+    cloudCatalogLoaded,
+  ]);
+
+  const lists = isCloudMode ? cloudLists : demoLists;
+  const items = isCloudMode ? cloudItems : demoItems;
+  const catalog = isCloudMode ? cloudCatalog : demoCatalog;
+
+  // Keep selectedListId valid without resetting cached selection during initial cloud sync
+  useEffect(() => {
+    if (isCloudMode && !cloudListsLoaded && lists.length === 0) {
+      return;
+    }
     if (lists.length === 0) {
       if (selectedListId !== 'ALL') {
         setSelectedListId('ALL');
@@ -512,7 +640,13 @@ export default function App() {
     if (!lists.some((l) => l.id === targetListForAllView)) {
       setTargetListForAllView(lists[0].id);
     }
-  }, [lists, selectedListId, targetListForAllView]);
+  }, [
+    lists,
+    selectedListId,
+    targetListForAllView,
+    isCloudMode,
+    cloudListsLoaded,
+  ]);
 
   const activeList = useMemo(
     () => lists.find((l) => l.id === selectedListId) || null,
@@ -764,27 +898,47 @@ export default function App() {
     }
 
     const newId = makeId('item');
-    try {
-      await setDoc(doc(db, 'items', newId), {
-        listId: targetList.id,
-        ownerId: user.uid,
-        memberIds: targetList.memberIds.slice(0, 10),
-        name: cleanName,
-        quantity: cleanQty,
-        category: finalCategory,
-        completed: false,
-        comment: '',
-        photoUrl: '',
-        priceMode: 'none',
-        priceExact: 0,
-        priceMin: 0,
-        priceMax: 0,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `items/${newId}`);
-    }
+    const optimisticItem: ShoppingItem = {
+      id: newId,
+      listId: targetList.id,
+      ownerId: user.uid,
+      memberIds: targetList.memberIds.slice(0, 10),
+      name: cleanName,
+      quantity: cleanQty,
+      category: finalCategory,
+      completed: false,
+      comment: '',
+      photoUrl: '',
+      priceMode: 'none',
+      priceExact: 0,
+      priceMin: 0,
+      priceMax: 0,
+    };
+    setCloudItems((prev) => [optimisticItem, ...prev]);
+
+    void (async () => {
+      try {
+        await setDoc(doc(db, 'items', newId), {
+          listId: targetList.id,
+          ownerId: user.uid,
+          memberIds: targetList.memberIds.slice(0, 10),
+          name: cleanName,
+          quantity: cleanQty,
+          category: finalCategory,
+          completed: false,
+          comment: '',
+          photoUrl: '',
+          priceMode: 'none',
+          priceExact: 0,
+          priceMin: 0,
+          priceMax: 0,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, `items/${newId}`);
+      }
+    })();
   };
 
   const handleToggleItemCompleted = async (item: ShoppingItem) => {
@@ -798,14 +952,21 @@ export default function App() {
       return;
     }
 
-    try {
-      await updateDoc(doc(db, 'items', item.id), {
-        completed: nextCompleted,
-        updatedAt: serverTimestamp(),
-      });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `items/${item.id}`);
-    }
+    setCloudItems((prev) =>
+      prev.map((i) =>
+        i.id === item.id ? { ...i, completed: nextCompleted } : i
+      )
+    );
+    void (async () => {
+      try {
+        await updateDoc(doc(db, 'items', item.id), {
+          completed: nextCompleted,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `items/${item.id}`);
+      }
+    })();
   };
 
   const handleUpdateItemDetails = async (
@@ -829,14 +990,19 @@ export default function App() {
       return;
     }
 
-    try {
-      await updateDoc(doc(db, 'items', itemId), {
-        ...updates,
-        updatedAt: serverTimestamp(),
-      });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `items/${itemId}`);
-    }
+    setCloudItems((prev) =>
+      prev.map((i) => (i.id === itemId ? { ...i, ...updates } : i))
+    );
+    void (async () => {
+      try {
+        await updateDoc(doc(db, 'items', itemId), {
+          ...updates,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, `items/${itemId}`);
+      }
+    })();
   };
 
   const handleDeleteItem = async (itemId: string) => {
@@ -845,11 +1011,14 @@ export default function App() {
       return;
     }
 
-    try {
-      await deleteDoc(doc(db, 'items', itemId));
-    } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `items/${itemId}`);
-    }
+    setCloudItems((prev) => prev.filter((i) => i.id !== itemId));
+    void (async () => {
+      try {
+        await deleteDoc(doc(db, 'items', itemId));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `items/${itemId}`);
+      }
+    })();
   };
 
   // Three-dots menu action: Duplicate active list
@@ -882,42 +1051,68 @@ export default function App() {
       0,
       80
     );
-    try {
-      await setDoc(doc(db, 'lists', newListId), {
-        title: newTitle,
-        color: activeList.color,
-        ownerId: user.uid,
-        ownerName,
-        isSharedWithFamily: activeList.isSharedWithFamily,
-        familyTags: activeList.familyTags,
-        memberIds: [user.uid],
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      for (const it of sourceItems) {
-        const newItemId = makeId('item');
-        await setDoc(doc(db, 'items', newItemId), {
-          listId: newListId,
+    const duplicatedList: ShoppingList = {
+      id: newListId,
+      title: newTitle,
+      color: activeList.color,
+      ownerId: user.uid,
+      ownerName,
+      isSharedWithFamily: activeList.isSharedWithFamily,
+      familyTags: activeList.familyTags,
+      memberIds: [user.uid],
+    };
+    const itemPairs = sourceItems.map((it) => ({
+      newItemId: makeId('item'),
+      it,
+    }));
+    const duplicatedItems: ShoppingItem[] = itemPairs.map(({ newItemId, it }) => ({
+      ...it,
+      id: newItemId,
+      listId: newListId,
+      ownerId: user.uid,
+      memberIds: [user.uid],
+    }));
+
+    setCloudLists((prev) => [...prev, duplicatedList]);
+    setCloudItems((prev) => [...duplicatedItems, ...prev]);
+    setSelectedListId(newListId);
+
+    void (async () => {
+      try {
+        await setDoc(doc(db, 'lists', newListId), {
+          title: newTitle,
+          color: activeList.color,
           ownerId: user.uid,
+          ownerName,
+          isSharedWithFamily: activeList.isSharedWithFamily,
+          familyTags: activeList.familyTags,
           memberIds: [user.uid],
-          name: it.name,
-          quantity: it.quantity,
-          category: it.category,
-          completed: it.completed,
-          comment: it.comment,
-          photoUrl: it.photoUrl,
-          priceMode: it.priceMode,
-          priceExact: it.priceExact,
-          priceMin: it.priceMin,
-          priceMax: it.priceMax,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
         });
+        for (const { newItemId, it } of itemPairs) {
+          await setDoc(doc(db, 'items', newItemId), {
+            listId: newListId,
+            ownerId: user.uid,
+            memberIds: [user.uid],
+            name: it.name,
+            quantity: it.quantity,
+            category: it.category,
+            completed: it.completed,
+            comment: it.comment,
+            photoUrl: it.photoUrl,
+            priceMode: it.priceMode,
+            priceExact: it.priceExact,
+            priceMin: it.priceMin,
+            priceMax: it.priceMax,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        }
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, `lists/${newListId}`);
       }
-      setSelectedListId(newListId);
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `lists/${newListId}`);
-    }
+    })();
   };
 
   // Three-dots menu action: Clear purchased items
@@ -931,13 +1126,18 @@ export default function App() {
       return;
     }
 
-    for (const item of purchasedItemsInView) {
-      try {
-        await deleteDoc(doc(db, 'items', item.id));
-      } catch (err) {
-        handleFirestoreError(err, OperationType.DELETE, `items/${item.id}`);
+    const toRemove = [...purchasedItemsInView];
+    const idsToRemove = new Set(toRemove.map((i) => i.id));
+    setCloudItems((prev) => prev.filter((i) => !idsToRemove.has(i.id)));
+    void (async () => {
+      for (const item of toRemove) {
+        try {
+          await deleteDoc(doc(db, 'items', item.id));
+        } catch (err) {
+          handleFirestoreError(err, OperationType.DELETE, `items/${item.id}`);
+        }
       }
-    }
+    })();
   };
 
   const handleSaveListSettings = async (data: {
@@ -966,43 +1166,59 @@ export default function App() {
     }
 
     if (editingList) {
-      try {
-        await updateDoc(doc(db, 'lists', editingList.id), {
-          title: data.title,
-          color: data.color,
-          isSharedWithFamily: data.isSharedWithFamily,
-          familyTags: data.familyTags,
-          updatedAt: serverTimestamp(),
-        });
-      } catch (err) {
-        handleFirestoreError(
-          err,
-          OperationType.UPDATE,
-          `lists/${editingList.id}`
-        );
-      }
+      const targetId = editingList.id;
+      setCloudLists((prev) =>
+        prev.map((l) => (l.id === targetId ? { ...l, ...data } : l))
+      );
+      void (async () => {
+        try {
+          await updateDoc(doc(db, 'lists', targetId), {
+            title: data.title,
+            color: data.color,
+            isSharedWithFamily: data.isSharedWithFamily,
+            familyTags: data.familyTags,
+            updatedAt: serverTimestamp(),
+          });
+        } catch (err) {
+          handleFirestoreError(
+            err,
+            OperationType.UPDATE,
+            `lists/${targetId}`
+          );
+        }
+      })();
     } else {
       const newId = makeId('list');
       const ownerName = (user.displayName || user.email || 'Власник').slice(
         0,
         80
       );
-      try {
-        await setDoc(doc(db, 'lists', newId), {
-          title: data.title,
-          color: data.color,
-          ownerId: user.uid,
-          ownerName,
-          isSharedWithFamily: data.isSharedWithFamily,
-          familyTags: data.familyTags,
-          memberIds: [user.uid],
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-        setSelectedListId(newId);
-      } catch (err) {
-        handleFirestoreError(err, OperationType.CREATE, `lists/${newId}`);
-      }
+      const newList: ShoppingList = {
+        id: newId,
+        ...data,
+        ownerId: user.uid,
+        ownerName,
+        memberIds: [user.uid],
+      };
+      setCloudLists((prev) => [...prev, newList]);
+      setSelectedListId(newId);
+      void (async () => {
+        try {
+          await setDoc(doc(db, 'lists', newId), {
+            title: data.title,
+            color: data.color,
+            ownerId: user.uid,
+            ownerName,
+            isSharedWithFamily: data.isSharedWithFamily,
+            familyTags: data.familyTags,
+            memberIds: [user.uid],
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        } catch (err) {
+          handleFirestoreError(err, OperationType.CREATE, `lists/${newId}`);
+        }
+      })();
     }
   };
 
@@ -1017,15 +1233,19 @@ export default function App() {
       return;
     }
 
-    try {
-      await deleteDoc(doc(db, 'lists', listId));
-      if (selectedListId === listId) {
-        const remaining = lists.filter((l) => l.id !== listId);
-        setSelectedListId(remaining[0]?.id || 'ALL');
-      }
-    } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `lists/${listId}`);
+    const remaining = cloudLists.filter((l) => l.id !== listId);
+    setCloudLists(remaining);
+    setCloudItems((prev) => prev.filter((i) => i.listId !== listId));
+    if (selectedListId === listId) {
+      setSelectedListId(remaining[0]?.id || 'ALL');
     }
+    void (async () => {
+      try {
+        await deleteDoc(doc(db, 'lists', listId));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `lists/${listId}`);
+      }
+    })();
   };
 
   const handleAddCatalogProduct = async (data: {
@@ -1051,17 +1271,28 @@ export default function App() {
     }
 
     const newId = makeId('cat');
-    try {
-      await setDoc(doc(db, 'catalog', newId), {
+    setCloudCatalog((prev) => [
+      {
+        id: newId,
         ownerId: user.uid,
         memberIds: [user.uid],
         ...data,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, `catalog/${newId}`);
-    }
+      },
+      ...prev,
+    ]);
+    void (async () => {
+      try {
+        await setDoc(doc(db, 'catalog', newId), {
+          ownerId: user.uid,
+          memberIds: [user.uid],
+          ...data,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, `catalog/${newId}`);
+      }
+    })();
   };
 
   const handleDeleteCatalogProduct = async (id: string) => {
@@ -1070,11 +1301,14 @@ export default function App() {
       return;
     }
 
-    try {
-      await deleteDoc(doc(db, 'catalog', id));
-    } catch (err) {
-      handleFirestoreError(err, OperationType.DELETE, `catalog/${id}`);
-    }
+    setCloudCatalog((prev) => prev.filter((c) => c.id !== id));
+    void (async () => {
+      try {
+        await deleteDoc(doc(db, 'catalog', id));
+      } catch (err) {
+        handleFirestoreError(err, OperationType.DELETE, `catalog/${id}`);
+      }
+    })();
   };
 
   const handleJoinListByCode = async (
@@ -1248,8 +1482,8 @@ export default function App() {
       <main className="w-full max-w-4xl mx-auto px-3 sm:px-6 pt-4 sm:pt-5">
         {activeSection === 'lists' && (
           <div className="space-y-4 sm:space-y-5">
-            {/* Starter Data Seed Banner when user signed in with empty DB */}
-            {user && lists.length === 0 && (
+            {/* Starter Data Seed Banner when user signed in with genuinely empty cloud DB */}
+            {user && cloudListsLoaded && lists.length === 0 && (
               <div className="p-4 sm:p-5 rounded-3xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 space-y-3">
                 <p className="text-sm text-stone-700 dark:text-stone-300 leading-relaxed">
                   Ваш хмарний акаунт порожній. Створіть власний список або додайте тестовий список («Хліб», «Молоко», «Сир»).
@@ -1413,7 +1647,16 @@ export default function App() {
             </div>
 
             {/* Categorized Shopping Items List */}
-            {lists.length === 0 ? (
+            {isCloudMode && !cloudListsLoaded && lists.length === 0 ? (
+              <div className="bg-white dark:bg-stone-900 rounded-3xl border border-stone-200 dark:border-stone-800 p-10 text-center space-y-3">
+                <div className="w-10 h-10 rounded-2xl bg-amber-100 dark:bg-amber-950/60 text-amber-600 flex items-center justify-center mx-auto animate-pulse">
+                  <ShoppingBag className="w-5 h-5" />
+                </div>
+                <p className="text-xs font-medium text-stone-500 dark:text-stone-400">
+                  Завантаження списків...
+                </p>
+              </div>
+            ) : lists.length === 0 ? (
               <div className="bg-white dark:bg-stone-900 rounded-3xl border border-stone-200 dark:border-stone-800 p-8 sm:p-10 text-center space-y-4">
                 <div className="w-12 h-12 rounded-2xl bg-amber-100 dark:bg-amber-950/60 text-amber-600 flex items-center justify-center mx-auto">
                   <ShoppingBag className="w-6 h-6" />
@@ -1673,8 +1916,9 @@ export default function App() {
               }
 
               const newId = makeId('item');
-              try {
-                await setDoc(doc(db, 'items', newId), {
+              setCloudItems((prev) => [
+                {
+                  id: newId,
                   listId: targetList.id,
                   ownerId: user.uid,
                   memberIds: targetList.memberIds.slice(0, 10),
@@ -1688,16 +1932,36 @@ export default function App() {
                   priceExact: 0,
                   priceMin: 0,
                   priceMax: 0,
-                  createdAt: serverTimestamp(),
-                  updatedAt: serverTimestamp(),
-                });
-              } catch (err) {
-                handleFirestoreError(
-                  err,
-                  OperationType.CREATE,
-                  `items/${newId}`
-                );
-              }
+                },
+                ...prev,
+              ]);
+              void (async () => {
+                try {
+                  await setDoc(doc(db, 'items', newId), {
+                    listId: targetList.id,
+                    ownerId: user.uid,
+                    memberIds: targetList.memberIds.slice(0, 10),
+                    name: keyword,
+                    quantity: '',
+                    category,
+                    completed: false,
+                    comment: '',
+                    photoUrl: '',
+                    priceMode: 'none',
+                    priceExact: 0,
+                    priceMin: 0,
+                    priceMax: 0,
+                    createdAt: serverTimestamp(),
+                    updatedAt: serverTimestamp(),
+                  });
+                } catch (err) {
+                  handleFirestoreError(
+                    err,
+                    OperationType.CREATE,
+                    `items/${newId}`
+                  );
+                }
+              })();
             }}
           />
         )}
@@ -1778,6 +2042,16 @@ export default function App() {
                 <button
                   type="button"
                   onClick={async () => {
+                    setLastSignedInUid(null);
+                    setCloudLists([]);
+                    setCloudItems([]);
+                    setCloudCatalog([]);
+                    setCloudListsLoaded(false);
+                    setCloudItemsLoaded(false);
+                    setCloudCatalogLoaded(false);
+                    setSelectedListId(
+                      demoLists[0]?.id || initialLocalState.selectedListId
+                    );
                     await signOut(auth);
                     if (Capacitor.isNativePlatform()) {
                       NativeGoogleAuth.signOut().catch(() => {});
