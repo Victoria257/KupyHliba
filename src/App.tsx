@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import {
   onAuthStateChanged,
@@ -20,6 +20,8 @@ import {
   updateDoc,
   deleteDoc,
   getDoc,
+  getDocsFromServer,
+  enableNetwork,
   serverTimestamp,
 } from 'firebase/firestore';
 import {
@@ -40,6 +42,7 @@ import {
   Smartphone,
   Copy,
   AlertCircle,
+  RefreshCw,
 } from 'lucide-react';
 import {
   db,
@@ -442,6 +445,12 @@ export default function App() {
   const [editingList, setEditingList] = useState<ShoppingList | null>(null);
   const [seedingCloud, setSeedingCloud] = useState(false);
   const [signingIn, setSigningIn] = useState(false);
+  const [syncingNow, setSyncingNow] = useState(false);
+  const [syncFeedback, setSyncFeedback] = useState<{
+    ok: boolean;
+    text: string;
+  } | null>(null);
+  const lastServerSyncAtRef = useRef<number>(0);
   const [authError, setAuthError] = useState<string | null>(null);
   const [androidCertHint, setAndroidCertHint] =
     useState<AndroidCertHint | null>(null);
@@ -647,7 +656,7 @@ export default function App() {
     const unsubs = activeIds.map((listId) => {
       const subQuery = query(
         collection(db, 'lists', listId, 'items'),
-        limit(200)
+        limit(500)
       );
       return onSnapshot(
         subQuery,
@@ -801,6 +810,142 @@ export default function App() {
     subItemsByList,
     legacyItems,
   ]);
+
+  const showSyncToast = useCallback((ok: boolean, text: string) => {
+    setSyncFeedback({ ok, text });
+    window.setTimeout(() => {
+      setSyncFeedback((prev) => (prev?.text === text ? null : prev));
+    }, 3200);
+  }, []);
+
+  const reportBackgroundWriteError = useCallback(
+    (err: unknown, op: OperationType, path: string) => {
+      const errObj = err as { code?: string; message?: string };
+      const msg = (errObj?.message || '').toLowerCase();
+      if (
+        errObj?.code === 'unavailable' ||
+        msg.includes('offline') ||
+        msg.includes('network')
+      ) {
+        return;
+      }
+      console.error(`Firestore ${op} error at ${path}:`, err);
+      showSyncToast(
+        false,
+        'Помилка синхронізації змін. Перевірте інтернет або перезайдіть в акаунт.'
+      );
+    },
+    [showSyncToast]
+  );
+
+  // Force-sync from Firestore server on foreground resume, reconnect, or manual tap (handles VPN/Doze WebChannel stalls)
+  const syncCloudFromServer = useCallback(
+    async (manual = false) => {
+      if (!authReady || !uid) return;
+      const now = Date.now();
+      if (!manual && now - lastServerSyncAtRef.current < 4000) return;
+      lastServerSyncAtRef.current = now;
+
+      if (manual) {
+        setSyncingNow(true);
+      }
+
+      try {
+        await enableNetwork(db).catch(() => {});
+
+        const listsSnap = await getDocsFromServer(
+          query(
+            collection(db, 'lists'),
+            where('memberIds', 'array-contains', uid),
+            limit(50)
+          )
+        );
+        const freshLists: ShoppingList[] = listsSnap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            title: data.title,
+            color: data.color,
+            ownerId: data.ownerId,
+            ownerName: data.ownerName,
+            isSharedWithFamily: data.isSharedWithFamily,
+            familyTags: data.familyTags || [],
+            memberIds: data.memberIds || [uid],
+          };
+        });
+        setCloudLists(freshLists);
+        setCloudListsLoaded(true);
+
+        await Promise.all([
+          ...freshLists.slice(0, 25).map((list) =>
+            getDocsFromServer(
+              query(collection(db, 'lists', list.id, 'items'), limit(500))
+            )
+          ),
+          getDocsFromServer(
+            query(
+              collection(db, 'items'),
+              where('memberIds', 'array-contains', uid),
+              limit(200)
+            )
+          ),
+          getDocsFromServer(
+            query(
+              collection(db, 'catalog'),
+              where('memberIds', 'array-contains', uid),
+              limit(100)
+            )
+          ),
+        ]);
+
+        if (manual) {
+          showSyncToast(true, 'Список оновлено з хмари');
+        }
+      } catch (err) {
+        if (manual) {
+          const errObj = err as { code?: string; message?: string };
+          const msg = (errObj?.message || '').toLowerCase();
+          if (
+            errObj?.code === 'unavailable' ||
+            msg.includes('offline') ||
+            msg.includes('network')
+          ) {
+            showSyncToast(false, 'Немає інтернету — працюємо офлайн');
+          } else {
+            showSyncToast(false, 'Не вдалося оновити зараз. Спробуйте пізніше.');
+          }
+        }
+      } finally {
+        if (manual) {
+          setSyncingNow(false);
+        }
+      }
+    },
+    [authReady, uid, showSyncToast]
+  );
+
+  useEffect(() => {
+    if (!authReady || !uid) return;
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void syncCloudFromServer(false);
+      }
+    };
+    const handleOnline = () => {
+      void syncCloudFromServer(false);
+    };
+
+    document.addEventListener('visibilitychange', handleVisibility);
+    window.addEventListener('online', handleOnline);
+    window.addEventListener('focus', handleVisibility);
+
+    return () => {
+      document.removeEventListener('visibilitychange', handleVisibility);
+      window.removeEventListener('online', handleOnline);
+      window.removeEventListener('focus', handleVisibility);
+    };
+  }, [authReady, uid, syncCloudFromServer]);
 
   // Persist cloud data snapshot locally on phone so next launch renders instantly (0ms)
   useEffect(() => {
@@ -1154,7 +1299,7 @@ export default function App() {
           updatedAt: serverTimestamp(),
         });
       } catch (err) {
-        handleFirestoreError(
+        reportBackgroundWriteError(
           err,
           OperationType.CREATE,
           `lists/${targetList.id}/items/${newId}`
@@ -1605,7 +1750,48 @@ export default function App() {
           updatedAt: serverTimestamp(),
         });
       } catch (err) {
-        handleFirestoreError(err, OperationType.CREATE, `catalog/${newId}`);
+        reportBackgroundWriteError(
+          err,
+          OperationType.CREATE,
+          `catalog/${newId}`
+        );
+      }
+    })();
+  };
+
+  const handleUpdateCatalogProduct = async (
+    id: string,
+    updates: {
+      productKeyword: string;
+      brandTitle: string;
+      category: CategoryKey;
+      note: string;
+      photoUrl: string;
+      priceText: string;
+    }
+  ) => {
+    if (!user) {
+      setDemoCatalog((prev) =>
+        prev.map((c) => (c.id === id ? { ...c, ...updates } : c))
+      );
+      return;
+    }
+
+    setCloudCatalog((prev) =>
+      prev.map((c) => (c.id === id ? { ...c, ...updates } : c))
+    );
+    void (async () => {
+      try {
+        await updateDoc(doc(db, 'catalog', id), {
+          ...updates,
+          updatedAt: serverTimestamp(),
+        });
+      } catch (err) {
+        reportBackgroundWriteError(
+          err,
+          OperationType.UPDATE,
+          `catalog/${id}`
+        );
       }
     })();
   };
@@ -1621,7 +1807,11 @@ export default function App() {
       try {
         await deleteDoc(doc(db, 'catalog', id));
       } catch (err) {
-        handleFirestoreError(err, OperationType.DELETE, `catalog/${id}`);
+        reportBackgroundWriteError(
+          err,
+          OperationType.DELETE,
+          `catalog/${id}`
+        );
       }
     })();
   };
@@ -1889,8 +2079,23 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Right: Three-Dots (⋮) Overflow Menu */}
-                <div className="flex items-center shrink-0">
+                {/* Right: Manual Sync Button + Three-Dots (⋮) Overflow Menu */}
+                <div className="flex items-center gap-1 shrink-0">
+                  {user && (
+                    <button
+                      type="button"
+                      onClick={() => void syncCloudFromServer(true)}
+                      disabled={syncingNow}
+                      aria-label="Синхронізувати список"
+                      title="Оновити список з хмари"
+                      className="min-w-[42px] min-h-[42px] rounded-2xl hover:bg-stone-100 dark:hover:bg-stone-800 text-stone-600 dark:text-stone-300 flex items-center justify-center transition-colors disabled:opacity-60"
+                    >
+                      <RefreshCw
+                        className={`w-4 h-4 ${syncingNow ? 'animate-spin text-amber-600' : ''}`}
+                      />
+                    </button>
+                  )}
+
                   <div className="relative" ref={moreMenuRef}>
                     <button
                       type="button"
@@ -1986,6 +2191,18 @@ export default function App() {
                   </div>
                 </div>
               </div>
+
+              {syncFeedback && (
+                <div
+                  className={`mt-2.5 px-3 py-2 rounded-xl text-xs font-medium ${
+                    syncFeedback.ok
+                      ? 'bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/60'
+                      : 'bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60'
+                  }`}
+                >
+                  {syncFeedback.text}
+                </div>
+              )}
             </div>
 
             {/* Categorized Shopping Items List */}
@@ -2228,6 +2445,7 @@ export default function App() {
             catalog={catalog}
             categories={categories}
             onAddCatalogProduct={handleAddCatalogProduct}
+            onUpdateCatalogProduct={handleUpdateCatalogProduct}
             onDeleteCatalogProduct={handleDeleteCatalogProduct}
             onQuickAddToShoppingList={async (keyword, category) => {
               const targetId =
@@ -2298,7 +2516,7 @@ export default function App() {
                     updatedAt: serverTimestamp(),
                   });
                 } catch (err) {
-                  handleFirestoreError(
+                  reportBackgroundWriteError(
                     err,
                     OperationType.CREATE,
                     `lists/${targetList.id}/items/${newId}`
@@ -2315,6 +2533,7 @@ export default function App() {
             catalog={catalog}
             categories={categories}
             onAddCatalogProduct={handleAddCatalogProduct}
+            onUpdateCatalogProduct={handleUpdateCatalogProduct}
             onDeleteCatalogProduct={handleDeleteCatalogProduct}
             onQuickAddToShoppingList={async () => {}}
           />

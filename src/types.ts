@@ -459,8 +459,8 @@ export function hasItemAdditionalInfo(
 }
 
 /**
- * Compresses an uploaded image file from phone camera/gallery to a small data URL (<18KB)
- * so it fits comfortably within Firestore document and rule size limits.
+ * Compresses an uploaded image file from phone camera/gallery to a small valid JPEG data URL (<24.5KB)
+ * so it fits within Firestore document and rule size limits without truncating the base64 stream.
  */
 export function compressImageFile(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -469,30 +469,47 @@ export function compressImageFile(file: File): Promise<string> {
       const img = new Image();
       img.onload = () => {
         const canvas = document.createElement('canvas');
-        const maxDim = 240;
-        let width = img.width;
-        let height = img.height;
-        if (width > height) {
-          if (width > maxDim) {
-            height = Math.round((height * maxDim) / width);
-            width = maxDim;
-          }
-        } else {
-          if (height > maxDim) {
-            width = Math.round((width * maxDim) / height);
-            height = maxDim;
-          }
-        }
-        canvas.width = width;
-        canvas.height = height;
         const ctx = canvas.getContext('2d');
         if (!ctx) {
           reject(new Error('Canvas context unavailable'));
           return;
         }
-        ctx.drawImage(img, 0, 0, width, height);
-        const dataUrl = canvas.toDataURL('image/jpeg', 0.58);
-        resolve(dataUrl.slice(0, 24500));
+
+        const attempts: Array<{ maxDim: number; quality: number }> = [
+          { maxDim: 420, quality: 0.72 },
+          { maxDim: 340, quality: 0.62 },
+          { maxDim: 280, quality: 0.55 },
+          { maxDim: 240, quality: 0.48 },
+          { maxDim: 180, quality: 0.38 },
+        ];
+
+        let bestDataUrl = '';
+        for (const { maxDim, quality } of attempts) {
+          let width = img.width;
+          let height = img.height;
+          if (width > height) {
+            if (width > maxDim) {
+              height = Math.max(1, Math.round((height * maxDim) / width));
+              width = maxDim;
+            }
+          } else {
+            if (height > maxDim) {
+              width = Math.max(1, Math.round((width * maxDim) / height));
+              height = maxDim;
+            }
+          }
+          canvas.width = width;
+          canvas.height = height;
+          ctx.clearRect(0, 0, width, height);
+          ctx.drawImage(img, 0, 0, width, height);
+          bestDataUrl = canvas.toDataURL('image/jpeg', quality);
+          if (bestDataUrl.length <= 24500) {
+            resolve(bestDataUrl);
+            return;
+          }
+        }
+
+        resolve(bestDataUrl);
       };
       img.onerror = () => reject(new Error('Не вдалося завантажити фото'));
       img.src = e.target?.result as string;

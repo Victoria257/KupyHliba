@@ -7,6 +7,8 @@ import {
   Upload,
   Check,
   ShoppingCart,
+  Pencil,
+  X,
 } from 'lucide-react';
 import {
   CatalogProduct,
@@ -31,6 +33,17 @@ interface CatalogSectionProps {
     photoUrl: string;
     priceText: string;
   }) => Promise<void>;
+  onUpdateCatalogProduct: (
+    id: string,
+    updates: {
+      productKeyword: string;
+      brandTitle: string;
+      category: CategoryKey;
+      note: string;
+      photoUrl: string;
+      priceText: string;
+    }
+  ) => Promise<void>;
   onDeleteCatalogProduct: (id: string) => Promise<void>;
   onQuickAddToShoppingList: (keyword: string, category: CategoryKey) => Promise<void>;
 }
@@ -40,6 +53,7 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
   catalog,
   categories = CATEGORIES,
   onAddCatalogProduct,
+  onUpdateCatalogProduct,
   onDeleteCatalogProduct,
   onQuickAddToShoppingList,
 }) => {
@@ -56,6 +70,61 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
   const [uploading, setUploading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [addedFeedbackId, setAddedFeedbackId] = useState<string | null>(null);
+
+  // Edit modal state
+  const [editingItem, setEditingItem] = useState<CatalogProduct | null>(null);
+  const [editKeyword, setEditKeyword] = useState('');
+  const [editBrandTitle, setEditBrandTitle] = useState('');
+  const [editCategory, setEditCategory] = useState<CategoryKey>('food');
+  const [editNote, setEditNote] = useState('');
+  const [editPriceText, setEditPriceText] = useState('');
+  const [editPhotoUrl, setEditPhotoUrl] = useState('');
+  const [editUploading, setEditUploading] = useState(false);
+  const [editSaving, setEditSaving] = useState(false);
+
+  const openEditModal = (item: CatalogProduct) => {
+    setEditingItem(item);
+    setEditKeyword(item.productKeyword);
+    setEditBrandTitle(item.brandTitle);
+    setEditCategory(item.category || 'food');
+    setEditNote(item.note || '');
+    setEditPriceText(item.priceText || '');
+    setEditPhotoUrl(item.photoUrl || '');
+  };
+
+  const handleEditFileChange = async (
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setEditUploading(true);
+    try {
+      const compressed = await compressImageFile(file);
+      setEditPhotoUrl(compressed);
+    } finally {
+      setEditUploading(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleEditSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingItem || !editKeyword.trim() || !editBrandTitle.trim()) return;
+    setEditSaving(true);
+    try {
+      await onUpdateCatalogProduct(editingItem.id, {
+        productKeyword: editKeyword.trim().slice(0, 80),
+        brandTitle: editBrandTitle.trim().slice(0, 120),
+        category: editCategory,
+        note: editNote.trim().slice(0, 500),
+        photoUrl: editPhotoUrl.trim().slice(0, 25000),
+        priceText: editPriceText.trim().slice(0, 60),
+      });
+      setEditingItem(null);
+    } finally {
+      setEditSaving(false);
+    }
+  };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -265,15 +334,26 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
 
           {/* Photo Picker */}
           <div className="space-y-3">
-            <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300">
-              Фото упаковки / продукту
-            </label>
+            <div className="flex items-center justify-between">
+              <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300">
+                Фото упаковки / продукту
+              </label>
+              {photoUrl && (
+                <button
+                  type="button"
+                  onClick={() => setPhotoUrl('')}
+                  className="text-xs text-rose-600 hover:underline"
+                >
+                  Прибрати фото
+                </button>
+              )}
+            </div>
 
             {photoUrl && (
               <ResilientImage
                 src={photoUrl}
-                alt={brandTitle}
-                className="w-48 h-36 object-cover rounded-xl border border-stone-200 dark:border-stone-700"
+                alt={brandTitle || 'Фото продукту'}
+                className="w-full max-w-xs h-44 object-contain bg-stone-100/80 dark:bg-stone-950/60 rounded-xl border border-stone-200 dark:border-stone-700"
               />
             )}
 
@@ -358,7 +438,7 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
                 <ResilientImage
                   src={item.photoUrl}
                   alt={item.brandTitle}
-                  className="w-full h-48 object-cover"
+                  className="w-full h-52 object-contain bg-stone-100/80 dark:bg-stone-950/60"
                 />
 
                 <div className="p-5 space-y-2">
@@ -428,19 +508,230 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
                   </span>
                 )}
 
-                <button
-                  type="button"
-                  onClick={() => onDeleteCatalogProduct(item.id)}
-                  aria-label="Видалити"
-                  className="min-w-[40px] min-h-[40px] rounded-xl text-stone-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center justify-center transition-colors"
-                >
-                  <Trash2 className="w-4 h-4" />
-                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => openEditModal(item)}
+                    aria-label="Редагувати"
+                    title="Редагувати"
+                    className="min-w-[40px] min-h-[40px] rounded-xl text-stone-500 hover:text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/40 flex items-center justify-center transition-colors"
+                  >
+                    <Pencil className="w-4 h-4" />
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => onDeleteCatalogProduct(item.id)}
+                    aria-label="Видалити"
+                    title="Видалити"
+                    className="min-w-[40px] min-h-[40px] rounded-xl text-stone-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center justify-center transition-colors"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
               </div>
             </div>
           );
         })}
       </div>
+
+      {/* Edit Catalog Product Modal */}
+      {editingItem && (
+        <div
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+          onClick={() => setEditingItem(null)}
+        >
+          <div
+            className="w-full max-w-lg bg-white dark:bg-stone-900 rounded-t-3xl sm:rounded-3xl border border-stone-200 dark:border-stone-800 max-h-[92vh] flex flex-col overflow-hidden shadow-2xl"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="w-10 h-1.5 bg-stone-300 dark:bg-stone-700 rounded-full mx-auto mt-3 sm:hidden" />
+
+            <div className="flex items-center justify-between px-6 pt-4 pb-3 border-b border-stone-200 dark:border-stone-800">
+              <h2 className="text-lg font-bold text-stone-900 dark:text-stone-100">
+                {isWhitelist
+                  ? 'Редагувати улюблений продукт'
+                  : 'Редагувати запис чорного списку'}
+              </h2>
+              <button
+                type="button"
+                onClick={() => setEditingItem(null)}
+                aria-label="Закрити"
+                className="min-w-[44px] min-h-[44px] -mr-2 rounded-xl flex items-center justify-center text-stone-500 hover:text-stone-900 dark:hover:text-stone-100"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form
+              onSubmit={handleEditSubmit}
+              className="p-6 overflow-y-auto space-y-4"
+            >
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1.5">
+                  Загальна назва продукту *
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={80}
+                  value={editKeyword}
+                  onChange={(e) => setEditKeyword(e.target.value)}
+                  className="w-full h-11 px-3.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 text-sm text-stone-900 dark:text-stone-100"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1.5">
+                  Конкретна марка / виробник *
+                </label>
+                <input
+                  type="text"
+                  required
+                  maxLength={120}
+                  value={editBrandTitle}
+                  onChange={(e) => setEditBrandTitle(e.target.value)}
+                  className="w-full h-11 px-3.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 text-sm text-stone-900 dark:text-stone-100"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1.5">
+                  Група товарів
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {categories.map((c) => (
+                    <button
+                      key={c.key}
+                      type="button"
+                      onClick={() => setEditCategory(c.key)}
+                      className={`h-8 px-2.5 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
+                        editCategory === c.key
+                          ? 'bg-amber-600 text-white'
+                          : 'bg-stone-100 dark:bg-stone-800 text-stone-700 dark:text-stone-300'
+                      }`}
+                    >
+                      {c.shortLabel}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1.5">
+                  Орієнтовна ціна
+                </label>
+                <input
+                  type="text"
+                  maxLength={60}
+                  value={editPriceText}
+                  onChange={(e) => setEditPriceText(e.target.value)}
+                  placeholder="Наприклад: 95–110 грн"
+                  className="w-full h-11 px-3.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 text-sm text-stone-900 dark:text-stone-100"
+                />
+              </div>
+
+              <div>
+                <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1.5">
+                  {isWhitelist ? 'Чому цей продукт смачний:' : 'Чому НЕ БРАТИ:'}
+                </label>
+                <textarea
+                  rows={2}
+                  maxLength={500}
+                  value={editNote}
+                  onChange={(e) => setEditNote(e.target.value)}
+                  className="w-full p-3.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 text-sm text-stone-900 dark:text-stone-100"
+                />
+              </div>
+
+              <div className="space-y-3">
+                <div className="flex items-center justify-between">
+                  <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300">
+                    Фото упаковки / продукту
+                  </label>
+                  {editPhotoUrl && (
+                    <button
+                      type="button"
+                      onClick={() => setEditPhotoUrl('')}
+                      className="text-xs text-rose-600 hover:underline"
+                    >
+                      Прибрати фото
+                    </button>
+                  )}
+                </div>
+
+                {editPhotoUrl && (
+                  <ResilientImage
+                    src={editPhotoUrl}
+                    alt={editBrandTitle || 'Фото продукту'}
+                    className="w-full h-48 object-contain bg-stone-100/80 dark:bg-stone-950/60 rounded-xl border border-stone-200 dark:border-stone-700"
+                  />
+                )}
+
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="h-10 px-3.5 rounded-xl bg-stone-100 dark:bg-stone-800 hover:bg-stone-200 dark:hover:bg-stone-700 text-stone-800 dark:text-stone-200 text-xs font-medium flex items-center gap-2 cursor-pointer">
+                    <Upload className="w-4 h-4 text-amber-600" />
+                    <span>
+                      {editUploading
+                        ? 'Обробка...'
+                        : 'Завантажити нове фото з телефону'}
+                    </span>
+                    <input
+                      type="file"
+                      accept="image/*"
+                      onChange={handleEditFileChange}
+                      className="hidden"
+                    />
+                  </label>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  {PRESET_PHOTOS.map((preset) => (
+                    <button
+                      key={preset.url}
+                      type="button"
+                      onClick={() => setEditPhotoUrl(preset.url)}
+                      className={`relative w-16 h-12 rounded-lg overflow-hidden border-2 ${
+                        editPhotoUrl === preset.url
+                          ? 'border-amber-600'
+                          : 'border-transparent opacity-75 hover:opacity-100'
+                      }`}
+                      title={preset.label}
+                    >
+                      <ResilientImage
+                        src={preset.url}
+                        alt={preset.label}
+                        className="w-full h-full object-cover"
+                      />
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="flex justify-end gap-2 pt-3 border-t border-stone-200 dark:border-stone-800">
+                <button
+                  type="button"
+                  onClick={() => setEditingItem(null)}
+                  className="h-11 px-4 rounded-xl border border-stone-300 dark:border-stone-700 text-xs font-medium"
+                >
+                  Скасувати
+                </button>
+                <button
+                  type="submit"
+                  disabled={editSaving}
+                  className={`h-11 px-5 rounded-xl text-white text-xs font-semibold ${
+                    isWhitelist
+                      ? 'bg-emerald-600 hover:bg-emerald-700'
+                      : 'bg-rose-600 hover:bg-rose-700'
+                  }`}
+                >
+                  {editSaving ? 'Збереження...' : 'Зберегти зміни'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

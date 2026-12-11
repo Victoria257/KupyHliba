@@ -145,7 +145,7 @@ export const ItemInfoModal: React.FC<ItemInfoModalProps> = ({
               <ResilientImage
                 src={item.photoUrl}
                 alt={item.name}
-                className="w-full h-56 object-cover rounded-2xl border border-stone-200 dark:border-stone-800"
+                className="w-full h-56 object-contain bg-stone-100/80 dark:bg-stone-950/60 rounded-2xl border border-stone-200 dark:border-stone-800"
               />
             </div>
           )}
@@ -175,7 +175,7 @@ export const ItemInfoModal: React.FC<ItemInfoModalProps> = ({
                       <ResilientImage
                         src={bad.photoUrl}
                         alt={bad.brandTitle}
-                        className="w-full sm:w-28 h-32 sm:h-24 object-cover rounded-lg shrink-0"
+                        className="w-full sm:w-28 h-32 sm:h-24 object-contain bg-stone-100/80 dark:bg-stone-950/60 rounded-lg shrink-0"
                       />
                     )}
                     <div className="flex-1 min-w-0">
@@ -226,7 +226,7 @@ export const ItemInfoModal: React.FC<ItemInfoModalProps> = ({
                       <ResilientImage
                         src={good.photoUrl}
                         alt={good.brandTitle}
-                        className="w-full sm:w-28 h-32 sm:h-24 object-cover rounded-lg shrink-0"
+                        className="w-full sm:w-28 h-32 sm:h-24 object-contain bg-stone-100/80 dark:bg-stone-950/60 rounded-lg shrink-0"
                       />
                     )}
                     <div className="flex-1 min-w-0">

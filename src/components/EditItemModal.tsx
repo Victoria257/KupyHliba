@@ -308,7 +308,7 @@ export const EditItemModal: React.FC<EditItemModalProps> = ({
               <ResilientImage
                 src={photoUrl}
                 alt={name || 'Фото товару'}
-                className="w-full h-40 object-cover rounded-xl border border-stone-200 dark:border-stone-700"
+                className="w-full h-44 object-contain bg-stone-100/80 dark:bg-stone-950/60 rounded-xl border border-stone-200 dark:border-stone-700"
               />
             )}
 
