@@ -360,6 +360,15 @@ export default function App() {
 
   // Active Navigation Tab
   const [activeSection, setActiveSection] = useState<ActiveSection>('lists');
+  const [settingsResetTick, setSettingsResetTick] = useState(0);
+
+  const openSettingsSection = () => {
+    if (activeSection === 'settings') {
+      setSettingsResetTick((t) => t + 1);
+    } else {
+      setActiveSection('settings');
+    }
+  };
 
   // Dynamic Categories state (editable in Settings / Gear tab)
   const [categories, setCategories] = useState<CategoryMeta[]>(() =>
@@ -2243,8 +2252,8 @@ export default function App() {
           </button>
           <button
             type="button"
-            onClick={() => setActiveSection('settings')}
-            title="Налаштування категорій та сім’ї"
+            onClick={openSettingsSection}
+            title="Налаштування"
             className={`py-1 flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 ${
               activeSection === 'settings'
                 ? 'text-stone-900 dark:text-stone-100 underline underline-offset-8 decoration-2 decoration-amber-600 font-semibold'
@@ -3040,6 +3049,7 @@ export default function App() {
             }}
             widgetSettings={widgetSettings}
             onUpdateWidgetSettings={handleUpdateWidgetSettings}
+            resetSignal={settingsResetTick}
           />
         )}
       </main>
@@ -3556,7 +3566,7 @@ export default function App() {
 
         <button
           type="button"
-          onClick={() => setActiveSection('settings')}
+          onClick={openSettingsSection}
           aria-label="Налаштування"
           className={`h-full flex flex-col items-center justify-center transition-colors ${
             activeSection === 'settings'
