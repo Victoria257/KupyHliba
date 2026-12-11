@@ -31,19 +31,24 @@
             android:orientation="horizontal"
             android:paddingBottom="6dp">
 
+            <ImageView
+                android:id="@+id/widget_app_icon_open"
+                android:layout_width="22dp"
+                android:layout_height="22dp"
+                android:layout_marginEnd="6dp"
+                android:contentDescription="@string/app_name"
+                android:src="@mipmap/ic_launcher" />
+
             <LinearLayout
-                android:id="@+id/widget_header_open"
+                android:id="@+id/widget_list_selector_btn"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
+                android:contentDescription="@string/widget_list_select_desc"
                 android:gravity="center_vertical"
-                android:orientation="horizontal">
-
-                <ImageView
-                    android:layout_width="22dp"
-                    android:layout_height="22dp"
-                    android:layout_marginEnd="7dp"
-                    android:src="@mipmap/ic_launcher" />
+                android:orientation="horizontal"
+                android:paddingTop="2dp"
+                android:paddingBottom="2dp">
 
                 <TextView
                     android:id="@+id/widget_title"
@@ -57,11 +62,18 @@
                     android:textSize="16sp"
                     android:textStyle="bold" />
 
+                <ImageView
+                    android:id="@+id/widget_dropdown_arrow"
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:layout_marginStart="2dp"
+                    android:src="@drawable/widget_ic_chevron_down" />
+
                 <TextView
                     android:id="@+id/widget_count_badge"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="6dp"
+                    android:layout_marginStart="4dp"
                     android:background="@drawable/widget_badge_bg"
                     android:paddingStart="7dp"
                     android:paddingTop="1dp"
@@ -74,13 +86,24 @@
             </LinearLayout>
 
             <ImageButton
-                android:id="@+id/widget_settings_btn"
-                android:layout_width="30dp"
-                android:layout_height="30dp"
+                android:id="@+id/widget_add_btn"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
                 android:layout_marginStart="4dp"
                 android:background="@android:color/transparent"
+                android:contentDescription="@string/widget_add_desc"
+                android:padding="4dp"
+                android:scaleType="fitCenter"
+                android:src="@drawable/widget_ic_add" />
+
+            <ImageButton
+                android:id="@+id/widget_settings_btn"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
+                android:layout_marginStart="2dp"
+                android:background="@android:color/transparent"
                 android:contentDescription="@string/widget_settings_desc"
-                android:padding="5dp"
+                android:padding="4dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/widget_ic_settings" />
         </LinearLayout>
@@ -110,6 +133,32 @@
                 android:textColor="#78716C"
                 android:textSize="14sp"
                 android:visibility="gone" />
+
+            <RelativeLayout
+                android:id="@+id/widget_dropdown_panel"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:layout_marginTop="2dp"
+                android:visibility="gone">
+
+                <ImageView
+                    android:id="@+id/widget_dropdown_bg"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:scaleType="fitXY"
+                    android:src="@drawable/widget_dropdown_bg_light" />
+
+                <ListView
+                    android:id="@+id/widget_dropdown_list"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:cacheColorHint="@android:color/transparent"
+                    android:divider="@android:color/transparent"
+                    android:dividerHeight="0dp"
+                    android:listSelector="@android:color/transparent"
+                    android:padding="4dp"
+                    android:scrollbars="none" />
+            </RelativeLayout>
         </FrameLayout>
     </LinearLayout>
 </RelativeLayout>

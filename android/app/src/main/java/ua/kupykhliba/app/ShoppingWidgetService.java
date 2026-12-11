@@ -3,6 +3,9 @@ package ua.kupykhliba.app;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.StrikethroughSpan;
 import android.util.TypedValue;
 import android.view.View;
 import android.widget.RemoteViews;
@@ -56,11 +59,43 @@ public class ShoppingWidgetService extends RemoteViewsService {
             boolean isDark = "dark".equals(settings.theme);
 
             RemoteViews row = new RemoteViews(context.getPackageName(), R.layout.shopping_widget_item);
-            row.setTextViewText(R.id.widget_item_name, entry.name);
-            row.setTextColor(
-                R.id.widget_item_name,
-                isDark ? Color.parseColor("#F5F5F4") : Color.parseColor("#1C1917")
-            );
+
+            if (entry.completed) {
+                row.setImageViewResource(R.id.widget_item_check, R.drawable.widget_checkbox_checked);
+                row.setInt(
+                    R.id.widget_item_row,
+                    "setBackgroundColor",
+                    isDark ? Color.parseColor("#3357534E") : Color.parseColor("#2978716C")
+                );
+
+                SpannableString struckName = new SpannableString(entry.name);
+                struckName.setSpan(
+                    new StrikethroughSpan(),
+                    0,
+                    struckName.length(),
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                );
+                row.setTextViewText(R.id.widget_item_name, struckName);
+                row.setTextColor(
+                    R.id.widget_item_name,
+                    isDark ? Color.parseColor("#A8A29E") : Color.parseColor("#78716C")
+                );
+                row.setInt(
+                    R.id.widget_item_dot,
+                    "setColorFilter",
+                    Color.parseColor("#A8A29E")
+                );
+            } else {
+                row.setImageViewResource(R.id.widget_item_check, R.drawable.widget_checkbox);
+                row.setInt(R.id.widget_item_row, "setBackgroundColor", Color.TRANSPARENT);
+                row.setTextViewText(R.id.widget_item_name, entry.name);
+                row.setTextColor(
+                    R.id.widget_item_name,
+                    isDark ? Color.parseColor("#F5F5F4") : Color.parseColor("#1C1917")
+                );
+                row.setInt(R.id.widget_item_dot, "setColorFilter", entry.dotColor);
+            }
+
             row.setTextViewTextSize(
                 R.id.widget_item_name,
                 TypedValue.COMPLEX_UNIT_SP,
@@ -69,11 +104,26 @@ public class ShoppingWidgetService extends RemoteViewsService {
 
             if (entry.quantity != null && !entry.quantity.trim().isEmpty()) {
                 row.setViewVisibility(R.id.widget_item_qty, View.VISIBLE);
-                row.setTextViewText(R.id.widget_item_qty, entry.quantity);
-                row.setTextColor(
-                    R.id.widget_item_qty,
-                    isDark ? Color.parseColor("#FBBF24") : Color.parseColor("#B45309")
-                );
+                if (entry.completed) {
+                    SpannableString struckQty = new SpannableString(entry.quantity);
+                    struckQty.setSpan(
+                        new StrikethroughSpan(),
+                        0,
+                        struckQty.length(),
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+                    );
+                    row.setTextViewText(R.id.widget_item_qty, struckQty);
+                    row.setTextColor(
+                        R.id.widget_item_qty,
+                        isDark ? Color.parseColor("#A8A29E") : Color.parseColor("#78716C")
+                    );
+                } else {
+                    row.setTextViewText(R.id.widget_item_qty, entry.quantity);
+                    row.setTextColor(
+                        R.id.widget_item_qty,
+                        isDark ? Color.parseColor("#FBBF24") : Color.parseColor("#B45309")
+                    );
+                }
                 row.setTextViewTextSize(
                     R.id.widget_item_qty,
                     TypedValue.COMPLEX_UNIT_SP,
@@ -82,8 +132,6 @@ public class ShoppingWidgetService extends RemoteViewsService {
             } else {
                 row.setViewVisibility(R.id.widget_item_qty, View.GONE);
             }
-
-            row.setInt(R.id.widget_item_dot, "setColorFilter", entry.dotColor);
 
             Intent fillIntent = new Intent();
             fillIntent.putExtra(ShoppingWidgetProvider.EXTRA_ITEM_ID, entry.id);

@@ -732,6 +732,36 @@ export const FamilySection: React.FC<FamilySectionProps> = ({
                 />
               </div>
             </div>
+
+            {/* Toggle: show completed items on widget */}
+            <button
+              type="button"
+              onClick={() =>
+                onUpdateWidgetSettings({
+                  ...widgetSettings,
+                  showCompleted: !widgetSettings.showCompleted,
+                })
+              }
+              className="w-full p-3.5 rounded-2xl bg-stone-50 dark:bg-stone-800/50 border border-stone-200/80 dark:border-stone-700/70 flex items-center justify-between gap-3 text-left"
+            >
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-stone-800 dark:text-stone-200">
+                  Показувати куплені (викреслені) на віджеті
+                </p>
+                <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                  Викреслені товари будуть відображатися знизу списку
+                </p>
+              </div>
+              <span
+                className={`w-12 h-7 rounded-full transition-colors p-1 flex items-center shrink-0 ${
+                  widgetSettings.showCompleted
+                    ? 'bg-amber-600 justify-end'
+                    : 'bg-stone-300 dark:bg-stone-700 justify-start'
+                }`}
+              >
+                <span className="w-5 h-5 rounded-full bg-white shadow-xs" />
+              </span>
+            </button>
           </div>
 
           {/* Live Widget Preview */}
@@ -758,21 +788,44 @@ export const FamilySection: React.FC<FamilySectionProps> = ({
                       fontSize: `${Math.min(22, widgetSettings.fontSizeSp + 1)}px`,
                     }}
                   >
-                    КупиХліба
+                    КупиХліба ▾
                   </span>
                   <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-600/20 text-amber-700 dark:text-amber-300">
-                    3
+                    {widgetSettings.showCompleted ? '3' : '2'}
                   </span>
                 </div>
                 <div className="space-y-1.5">
                   {[
-                    { name: 'Хліб на заквасці', qty: '1 шт', dot: '#F59E0B' },
-                    { name: 'Масло 82.5%', qty: '2 пач', dot: '#F59E0B' },
-                    { name: 'Губки для посуду', qty: '', dot: '#0EA5E9' },
+                    {
+                      name: 'Хліб на заквасці',
+                      qty: '1 шт',
+                      dot: '#F59E0B',
+                      done: false,
+                    },
+                    {
+                      name: 'Масло 82.5%',
+                      qty: '2 пач',
+                      dot: '#F59E0B',
+                      done: false,
+                    },
+                    ...(widgetSettings.showCompleted
+                      ? [
+                          {
+                            name: 'Губки для посуду',
+                            qty: '',
+                            dot: '#0EA5E9',
+                            done: true,
+                          },
+                        ]
+                      : []),
                   ].map((sample) => (
                     <div
                       key={sample.name}
-                      className="flex items-center justify-between gap-2"
+                      className={`flex items-center justify-between gap-2 rounded-lg px-1.5 py-0.5 ${
+                        sample.done
+                          ? 'bg-stone-500/15 opacity-60'
+                          : ''
+                      }`}
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <span
@@ -780,7 +833,9 @@ export const FamilySection: React.FC<FamilySectionProps> = ({
                           style={{ backgroundColor: sample.dot }}
                         />
                         <span
-                          className="font-medium truncate"
+                          className={`font-medium truncate ${
+                            sample.done ? 'line-through' : ''
+                          }`}
                           style={{ fontSize: `${widgetSettings.fontSizeSp}px` }}
                         >
                           {sample.name}
@@ -788,7 +843,9 @@ export const FamilySection: React.FC<FamilySectionProps> = ({
                       </div>
                       {sample.qty && (
                         <span
-                          className="font-mono opacity-75 shrink-0"
+                          className={`font-mono opacity-75 shrink-0 ${
+                            sample.done ? 'line-through' : ''
+                          }`}
                           style={{
                             fontSize: `${Math.max(10, widgetSettings.fontSizeSp - 2)}px`,
                           }}

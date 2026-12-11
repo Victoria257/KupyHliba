@@ -8,4 +8,6 @@
     <string name="widget_empty_text">Список порожній або відкрийте додаток для синхронізації</string>
     <string name="widget_settings_desc">Налаштування віджета</string>
     <string name="widget_settings_title">Налаштування віджета</string>
+    <string name="widget_add_desc">Додати товар</string>
+    <string name="widget_list_select_desc">Обрати список</string>
 </resources>

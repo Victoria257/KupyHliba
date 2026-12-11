@@ -5,6 +5,9 @@ import android.content.Intent;
 import android.graphics.Color;
 import android.graphics.drawable.GradientDrawable;
 import android.os.Bundle;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.style.StrikethroughSpan;
 import android.util.TypedValue;
 import android.view.View;
 import android.view.ViewGroup;
@@ -17,6 +20,7 @@ import android.widget.SeekBar;
 import android.widget.Spinner;
 import android.widget.TextView;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.widget.SwitchCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -28,6 +32,7 @@ public class ShoppingWidgetConfigureActivity extends AppCompatActivity {
     private int currentOpacity = 85;
     private int currentFontSp = 15;
     private String currentTheme = "light";
+    private boolean currentShowCompleted = true;
     private final List<String> listOptionIds = new ArrayList<>();
     private final List<String> listOptionLabels = new ArrayList<>();
 
@@ -35,6 +40,7 @@ public class ShoppingWidgetConfigureActivity extends AppCompatActivity {
     private TextView previewTitle;
     private TextView previewItem1;
     private TextView previewItem2;
+    private TextView previewItem3;
     private TextView opacityLabel;
     private TextView fontLabel;
 
@@ -65,11 +71,13 @@ public class ShoppingWidgetConfigureActivity extends AppCompatActivity {
         currentOpacity = saved.opacity;
         currentFontSp = saved.fontSizeSp;
         currentTheme = saved.theme;
+        currentShowCompleted = saved.showCompleted;
 
         previewCard = findViewById(R.id.config_preview_card);
         previewTitle = findViewById(R.id.config_preview_title);
         previewItem1 = findViewById(R.id.config_preview_item_1);
         previewItem2 = findViewById(R.id.config_preview_item_2);
+        previewItem3 = findViewById(R.id.config_preview_item_3);
         opacityLabel = findViewById(R.id.config_opacity_value);
         fontLabel = findViewById(R.id.config_font_value);
 
@@ -78,6 +86,7 @@ public class ShoppingWidgetConfigureActivity extends AppCompatActivity {
         RadioGroup themeGroup = findViewById(R.id.config_theme_group);
         RadioButton lightBtn = findViewById(R.id.config_theme_light);
         RadioButton darkBtn = findViewById(R.id.config_theme_dark);
+        SwitchCompat showCompletedSwitch = findViewById(R.id.config_show_completed_switch);
         Spinner listSpinner = findViewById(R.id.config_list_spinner);
         Button cancelBtn = findViewById(R.id.config_cancel_btn);
         Button saveBtn = findViewById(R.id.config_save_btn);
@@ -89,6 +98,7 @@ public class ShoppingWidgetConfigureActivity extends AppCompatActivity {
         } else {
             lightBtn.setChecked(true);
         }
+        showCompletedSwitch.setChecked(currentShowCompleted);
 
         listOptionIds.add("ACTIVE");
         listOptionLabels.add("Поточний відкритий список");
@@ -146,6 +156,11 @@ public class ShoppingWidgetConfigureActivity extends AppCompatActivity {
             updatePreview();
         });
 
+        showCompletedSwitch.setOnCheckedChangeListener((buttonView, isChecked) -> {
+            currentShowCompleted = isChecked;
+            updatePreview();
+        });
+
         cancelBtn.setOnClickListener(v -> finish());
 
         saveBtn.setOnClickListener(v -> {
@@ -157,7 +172,8 @@ public class ShoppingWidgetConfigureActivity extends AppCompatActivity {
                 currentOpacity,
                 currentFontSp,
                 currentTheme,
-                chosenListId
+                chosenListId,
+                currentShowCompleted
             );
             WidgetStorage.refreshAllWidgets(this);
 
@@ -182,6 +198,7 @@ public class ShoppingWidgetConfigureActivity extends AppCompatActivity {
             ? Color.argb(alpha, 28, 25, 23)
             : Color.argb(alpha, 255, 255, 255);
         int textColor = isDark ? Color.parseColor("#F5F5F4") : Color.parseColor("#1C1917");
+        int mutedColor = isDark ? Color.parseColor("#A8A29E") : Color.parseColor("#78716C");
 
         GradientDrawable cardBg = new GradientDrawable();
         cardBg.setColor(bgColor);
@@ -197,5 +214,24 @@ public class ShoppingWidgetConfigureActivity extends AppCompatActivity {
 
         previewItem2.setTextColor(textColor);
         previewItem2.setTextSize(TypedValue.COMPLEX_UNIT_SP, currentFontSp);
+
+        if (currentShowCompleted) {
+            previewItem3.setVisibility(View.VISIBLE);
+            SpannableString struck = new SpannableString("✓ Молоко  1 л");
+            struck.setSpan(
+                new StrikethroughSpan(),
+                2,
+                struck.length(),
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            );
+            previewItem3.setText(struck);
+            previewItem3.setTextColor(mutedColor);
+            previewItem3.setBackgroundColor(
+                isDark ? Color.parseColor("#3357534E") : Color.parseColor("#2978716C")
+            );
+            previewItem3.setTextSize(TypedValue.COMPLEX_UNIT_SP, currentFontSp);
+        } else {
+            previewItem3.setVisibility(View.GONE);
+        }
     }
 }

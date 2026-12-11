@@ -1,5 +1,6 @@
 package ua.kupykhliba.app;
 
+import android.content.Intent;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.view.View;
@@ -14,6 +15,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     @SuppressWarnings("deprecation")
     public void onCreate(Bundle savedInstanceState) {
+        handleWidgetLaunchIntent(getIntent());
         registerPlugin(NativeGoogleAuthPlugin.class);
         registerPlugin(WidgetBridgePlugin.class);
         super.onCreate(savedInstanceState);
@@ -42,6 +44,20 @@ public class MainActivity extends BridgeActivity {
                 return WindowInsetsCompat.CONSUMED;
             });
             ViewCompat.requestApplyInsets(contentView);
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleWidgetLaunchIntent(intent);
+    }
+
+    private void handleWidgetLaunchIntent(Intent intent) {
+        if (intent != null && intent.getBooleanExtra("openAddProduct", false)) {
+            WidgetStorage.setPendingOpenAdd(this, true);
+            intent.removeExtra("openAddProduct");
         }
     }
 }

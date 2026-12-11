@@ -280,6 +280,7 @@ export interface WidgetSettings {
   fontSizeSp: number; // 11 to 24
   theme: 'light' | 'dark';
   pinnedListId: string; // 'ACTIVE' (follow currently opened list) or specific list id or 'ALL'
+  showCompleted: boolean;
 }
 
 const WIDGET_SETTINGS_STORAGE_KEY = 'kupykhliba_widget_settings_v1';
@@ -289,6 +290,7 @@ export const DEFAULT_WIDGET_SETTINGS: WidgetSettings = {
   fontSizeSp: 15,
   theme: 'light',
   pinnedListId: 'ACTIVE',
+  showCompleted: true,
 };
 
 export function loadWidgetSettings(): WidgetSettings {
@@ -309,7 +311,8 @@ export function loadWidgetSettings(): WidgetSettings {
       typeof parsed.pinnedListId === 'string' && parsed.pinnedListId
         ? parsed.pinnedListId
         : 'ACTIVE';
-    return { opacity, fontSizeSp, theme, pinnedListId };
+    const showCompleted = parsed.showCompleted !== false;
+    return { opacity, fontSizeSp, theme, pinnedListId, showCompleted };
   } catch {
     return DEFAULT_WIDGET_SETTINGS;
   }

@@ -47,7 +47,7 @@
                     android:id="@+id/config_preview_title"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:text="КупиХліба"
+                    android:text="КупиХліба ▾"
                     android:textColor="#1C1917"
                     android:textSize="16sp"
                     android:textStyle="bold" />
@@ -68,6 +68,20 @@
                     android:layout_marginTop="4dp"
                     android:text="• Масло вершкове  2 пач"
                     android:textColor="#1C1917"
+                    android:textSize="15sp" />
+
+                <TextView
+                    android:id="@+id/config_preview_item_3"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="4dp"
+                    android:background="#1A78716C"
+                    android:paddingStart="6dp"
+                    android:paddingTop="3dp"
+                    android:paddingEnd="6dp"
+                    android:paddingBottom="3dp"
+                    android:text="✓ Молоко  1 л"
+                    android:textColor="#78716C"
                     android:textSize="15sp" />
             </LinearLayout>
         </FrameLayout>
@@ -171,6 +185,30 @@
                 android:text="Темна"
                 android:textColor="#1C1917" />
         </RadioGroup>
+
+        <!-- Show completed toggle -->
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="16dp"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_weight="1"
+                android:text="Показувати куплені (викреслені)"
+                android:textColor="#1C1917"
+                android:textSize="14sp"
+                android:textStyle="bold" />
+
+            <androidx.appcompat.widget.SwitchCompat
+                android:id="@+id/config_show_completed_switch"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:checked="true" />
+        </LinearLayout>
 
         <!-- List selector -->
         <TextView

@@ -45,8 +45,17 @@ public class WidgetBridgePlugin extends Plugin {
         int fontSizeSp = call.getInt("fontSizeSp", existing.fontSizeSp);
         String theme = call.getString("theme", existing.theme);
         String pinnedListId = call.getString("pinnedListId", existing.pinnedListId);
+        Boolean showCompletedVal = call.getBoolean("showCompleted", existing.showCompleted);
+        boolean showCompleted = showCompletedVal != null ? showCompletedVal : existing.showCompleted;
 
-        WidgetStorage.saveSettings(context, opacity, fontSizeSp, theme, pinnedListId);
+        WidgetStorage.saveSettings(
+            context,
+            opacity,
+            fontSizeSp,
+            theme,
+            pinnedListId,
+            showCompleted
+        );
         WidgetStorage.refreshAllWidgets(context);
         call.resolve();
     }
@@ -56,13 +65,14 @@ public class WidgetBridgePlugin extends Plugin {
         Context context = getContext();
         WidgetStorage.WidgetSettings current = context != null
             ? WidgetStorage.getSettings(context)
-            : new WidgetStorage.WidgetSettings(85, 15, "light", "ACTIVE");
+            : new WidgetStorage.WidgetSettings(85, 15, "light", "ACTIVE", true);
 
         JSObject ret = new JSObject();
         ret.put("opacity", current.opacity);
         ret.put("fontSizeSp", current.fontSizeSp);
         ret.put("theme", current.theme);
         ret.put("pinnedListId", current.pinnedListId);
+        ret.put("showCompleted", current.showCompleted);
         call.resolve(ret);
     }
 
@@ -72,9 +82,11 @@ public class WidgetBridgePlugin extends Plugin {
         JSONArray toggles = context != null
             ? WidgetStorage.consumePendingToggles(context)
             : new JSONArray();
+        boolean openAddProduct = context != null && WidgetStorage.consumePendingOpenAdd(context);
 
         JSObject ret = new JSObject();
         ret.put("toggles", toggles);
+        ret.put("openAddProduct", openAddProduct);
         call.resolve(ret);
     }
 }

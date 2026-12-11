@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import {
   onAuthStateChanged,
@@ -46,6 +47,7 @@ import {
   ChevronDown,
   ChevronUp,
   Trash2,
+  AlertTriangle,
 } from 'lucide-react';
 import {
   db,
@@ -105,6 +107,7 @@ interface WidgetBridgePlugin {
       listId: string;
       name: string;
       quantity: string;
+      completed: boolean;
       categoryColor: string;
     }>;
   }): Promise<void>;
@@ -112,6 +115,7 @@ interface WidgetBridgePlugin {
   getWidgetSettings(): Promise<WidgetSettings>;
   consumePendingToggles(): Promise<{
     toggles: Array<{ id: string; completed: boolean; updatedAt: number }>;
+    openAddProduct?: boolean;
   }>;
 }
 
@@ -385,9 +389,52 @@ export default function App() {
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
   const [addProductOpen, setAddProductOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [confirmClearPurchasedOpen, setConfirmClearPurchasedOpen] =
+    useState(false);
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
 
-  useBodyScrollLock(burgerOpen || addProductOpen || authModalOpen);
+  useBodyScrollLock(
+    burgerOpen || addProductOpen || authModalOpen || confirmClearPurchasedOpen
+  );
+
+  // Draggable floating '+' button position (defaults to bottom-right when null)
+  const STORAGE_FAB_POS_KEY = 'kupykhliba_fab_pos_v1';
+  const [fabPos, setFabPos] = useState<{ x: number; y: number } | null>(() => {
+    try {
+      const raw = window.localStorage.getItem(STORAGE_FAB_POS_KEY);
+      if (!raw) return null;
+      const parsed = JSON.parse(raw) as { x?: number; y?: number };
+      if (typeof parsed.x === 'number' && typeof parsed.y === 'number') {
+        return { x: parsed.x, y: parsed.y };
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  });
+  const fabDragRef = useRef<{
+    pointerId: number;
+    startClientX: number;
+    startClientY: number;
+    origX: number;
+    origY: number;
+    moved: boolean;
+  } | null>(null);
+
+  useEffect(() => {
+    if (!fabPos) return;
+    const handleResize = () => {
+      setFabPos((prev) => {
+        if (!prev) return null;
+        return {
+          x: Math.min(Math.max(12, prev.x), Math.max(12, window.innerWidth - 68)),
+          y: Math.min(Math.max(68, prev.y), Math.max(68, window.innerHeight - 84)),
+        };
+      });
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, [fabPos]);
 
   // Completed items bottom section collapse state
   const [completedExpanded, setCompletedExpanded] = useState<boolean>(() => {
@@ -1146,19 +1193,20 @@ export default function App() {
     return [...categories, ...extra];
   }, [categories, visibleItems]);
 
-  // Sync active items snapshot and settings to native Android Home Screen Widget
+  // Sync active + completed items snapshot and settings to native Android Home Screen Widget
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
 
     const catByKey = new Map(renderCategories.map((c) => [c.key, c]));
-    const activeItemsPayload = items
-      .filter((i) => !i.completed)
-      .slice(0, 200)
+    const sortedItemsPayload = [...items]
+      .sort((a, b) => Number(a.completed) - Number(b.completed))
+      .slice(0, 250)
       .map((i) => ({
         id: i.id,
         listId: i.listId,
         name: i.name,
         quantity: i.quantity || '',
+        completed: Boolean(i.completed),
         categoryColor: getCategoryHexColor(catByKey.get(i.category)),
       }));
 
@@ -1170,13 +1218,15 @@ export default function App() {
     void WidgetBridge.syncWidgetData({
       activeListId: selectedListId,
       lists: listsPayload,
-      items: activeItemsPayload,
+      items: sortedItemsPayload,
     }).catch(() => {});
   }, [items, lists, selectedListId, renderCategories]);
 
-  // Reconcile toggles & settings changed directly from Android home screen widget on app open/resume
+  // Reconcile toggles, settings, and quick-add action changed directly from Android home screen widget on app open/resume
   const itemsRef = useRef(items);
   itemsRef.current = items;
+  const listsRef = useRef(lists);
+  listsRef.current = lists;
   const userRef = useRef(user);
   userRef.current = user;
   const subItemsByListRef = useRef(subItemsByList);
@@ -1189,62 +1239,87 @@ export default function App() {
     try {
       const nativeSettings = await WidgetBridge.getWidgetSettings();
       if (nativeSettings && typeof nativeSettings.opacity === 'number') {
+        const normalizedShowCompleted = nativeSettings.showCompleted !== false;
         setWidgetSettings((prev) => {
           if (
             prev.opacity === nativeSettings.opacity &&
             prev.fontSizeSp === nativeSettings.fontSizeSp &&
             prev.theme === nativeSettings.theme &&
-            prev.pinnedListId === nativeSettings.pinnedListId
+            prev.pinnedListId === nativeSettings.pinnedListId &&
+            prev.showCompleted === normalizedShowCompleted
           ) {
             return prev;
           }
-          saveWidgetSettings(nativeSettings);
-          return nativeSettings;
+          const updated: WidgetSettings = {
+            ...nativeSettings,
+            showCompleted: normalizedShowCompleted,
+          };
+          saveWidgetSettings(updated);
+          return updated;
         });
       }
 
       const res = await WidgetBridge.consumePendingToggles();
+      if (res?.openAddProduct) {
+        setActiveSection('lists');
+        if (listsRef.current.length === 0) {
+          setEditingList(null);
+          setListModalOpen(true);
+        } else {
+          setSelectedCategory('food');
+          setAddProductOpen(true);
+        }
+      }
+
       const toggles = res?.toggles;
       if (!Array.isArray(toggles) || toggles.length === 0) return;
 
-      const completedIds = new Set(
-        toggles.filter((t) => t && t.id && t.completed).map((t) => t.id)
-      );
-      if (completedIds.size === 0) return;
+      const toggleMap = new Map<string, boolean>();
+      for (const t of toggles) {
+        if (t && typeof t.id === 'string' && typeof t.completed === 'boolean') {
+          toggleMap.set(t.id, t.completed);
+        }
+      }
+      if (toggleMap.size === 0) return;
 
       const activeUser = userRef.current;
       if (!activeUser) {
         setDemoItems((prev) =>
           prev.map((i) =>
-            completedIds.has(i.id) ? { ...i, completed: true } : i
+            toggleMap.has(i.id)
+              ? { ...i, completed: toggleMap.get(i.id)! }
+              : i
           )
         );
         return;
       }
 
       const affected = itemsRef.current.filter(
-        (i) => completedIds.has(i.id) && !i.completed
+        (i) => toggleMap.has(i.id) && i.completed !== toggleMap.get(i.id)
       );
       setCloudItems((prev) =>
         prev.map((i) =>
-          completedIds.has(i.id) ? { ...i, completed: true } : i
+          toggleMap.has(i.id)
+            ? { ...i, completed: toggleMap.get(i.id)! }
+            : i
         )
       );
 
       for (const item of affected) {
+        const nextCompleted = toggleMap.get(item.id)!;
         const inSub = (subItemsByListRef.current[item.listId] || []).some(
           (i) => i.id === item.id
         );
         const inLegacy = legacyItemsRef.current.some((i) => i.id === item.id);
         if (inSub || !inLegacy) {
           void updateDoc(doc(db, 'lists', item.listId, 'items', item.id), {
-            completed: true,
+            completed: nextCompleted,
             updatedAt: serverTimestamp(),
           }).catch(() => {});
         }
         if (inLegacy) {
           void updateDoc(doc(db, 'items', item.id), {
-            completed: true,
+            completed: nextCompleted,
             updatedAt: serverTimestamp(),
           }).catch(() => {});
         }
@@ -2098,7 +2173,7 @@ export default function App() {
   };
 
   return (
-    <div className="min-h-screen w-full max-w-full overflow-x-hidden bg-stone-50 dark:bg-stone-950 text-stone-900 dark:text-stone-100 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-12">
+    <div className="min-h-screen w-full max-w-full overflow-x-clip bg-stone-50 dark:bg-stone-950 text-stone-900 dark:text-stone-100 pb-[calc(6rem+env(safe-area-inset-bottom))] md:pb-12">
       {/* Top Bar: Burger menu on left of КупиХліба + App Icon, Nav Links in center, Person icon (Auth) on right */}
       <header className="sticky top-0 z-30 min-h-14 pt-[env(safe-area-inset-top)] w-full bg-white/95 dark:bg-stone-900/95 backdrop-blur-md border-b border-stone-200 dark:border-stone-800 px-3 sm:px-6 flex items-center justify-between gap-2 sm:gap-6">
         {/* Zone 1: Burger menu button on the left of App Icon + КупиХліба wordmark */}
@@ -2377,7 +2452,10 @@ export default function App() {
                         <button
                           type="button"
                           disabled={purchasedItemsInView.length === 0}
-                          onClick={handleClearPurchased}
+                          onClick={() => {
+                            setMoreMenuOpen(false);
+                            setConfirmClearPurchasedOpen(true);
+                          }}
                           className={`w-full px-5 py-3.5 text-left text-base font-normal transition-colors ${
                             purchasedItemsInView.length > 0
                               ? 'text-stone-900 dark:text-stone-100 hover:bg-stone-100 dark:hover:bg-stone-800'
@@ -2593,9 +2671,9 @@ export default function App() {
                   );
                 })}
 
-                {/* Collapsible Purchased / Crossed-out Items Section at Bottom */}
+                {/* Collapsible Purchased / Crossed-out Items Section at Bottom with Gray Background */}
                 {completedVisibleItems.length > 0 && (
-                  <div className="bg-white/80 dark:bg-stone-900/80 rounded-3xl border border-stone-200 dark:border-stone-800 overflow-hidden">
+                  <div className="bg-stone-200/75 dark:bg-stone-800/90 rounded-3xl border border-stone-300/80 dark:border-stone-700 overflow-hidden">
                     <div
                       role="button"
                       tabIndex={0}
@@ -2607,7 +2685,7 @@ export default function App() {
                         }
                       }}
                       aria-expanded={completedExpanded}
-                      className="px-3.5 sm:px-5 py-3 bg-stone-100/90 dark:bg-stone-800/70 border-b border-stone-200/80 dark:border-stone-800 flex items-center justify-between gap-2 cursor-pointer select-none"
+                      className="px-3.5 sm:px-5 py-3 bg-stone-200 dark:bg-stone-800 border-b border-stone-300/80 dark:border-stone-700 flex items-center justify-between gap-2 cursor-pointer select-none"
                     >
                       <div className="flex items-center gap-2 min-w-0">
                         <span className="w-5 h-5 rounded-md bg-emerald-600 text-white flex items-center justify-center shrink-0">
@@ -2616,7 +2694,7 @@ export default function App() {
                         <h3 className="text-xs font-bold tracking-wide text-stone-700 dark:text-stone-200 truncate">
                           Куплено
                         </h3>
-                        <span className="px-2 py-0.5 rounded-full bg-stone-200/90 dark:bg-stone-700 text-[11px] font-mono font-bold tabular-nums text-stone-700 dark:text-stone-200 shrink-0">
+                        <span className="px-2 py-0.5 rounded-full bg-stone-300/90 dark:bg-stone-700 text-[11px] font-mono font-bold tabular-nums text-stone-700 dark:text-stone-200 shrink-0">
                           {completedVisibleItems.length}
                         </span>
                       </div>
@@ -2626,15 +2704,15 @@ export default function App() {
                           type="button"
                           onClick={(e) => {
                             e.stopPropagation();
-                            void handleClearPurchased();
+                            setConfirmClearPurchasedOpen(true);
                           }}
                           title="Очистити куплені"
-                          className="h-8 px-2.5 rounded-xl text-[11px] font-semibold text-stone-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center gap-1 transition-colors"
+                          className="h-8 px-2.5 rounded-xl text-[11px] font-semibold text-stone-600 dark:text-stone-300 hover:text-rose-600 hover:bg-rose-100/80 dark:hover:bg-rose-950/50 flex items-center gap-1 transition-colors"
                         >
                           <Trash2 className="w-3.5 h-3.5" />
                           <span>Очистити</span>
                         </button>
-                        <span className="w-7 h-7 rounded-xl flex items-center justify-center text-stone-500 dark:text-stone-400">
+                        <span className="w-7 h-7 rounded-xl flex items-center justify-center text-stone-600 dark:text-stone-300">
                           {completedExpanded ? (
                             <ChevronUp className="w-4 h-4" />
                           ) : (
@@ -2645,7 +2723,7 @@ export default function App() {
                     </div>
 
                     {completedExpanded && (
-                      <div className="divide-y divide-stone-100 dark:divide-stone-800/80">
+                      <div className="divide-y divide-stone-300/70 dark:divide-stone-700/70">
                         {completedVisibleItems.map((item) => {
                           const infoStatus = hasItemAdditionalInfo(
                             item,
@@ -2662,7 +2740,7 @@ export default function App() {
                           return (
                             <div
                               key={item.id}
-                              className="min-h-[52px] px-3 sm:px-5 py-2 flex items-center justify-between gap-1.5 sm:gap-3 bg-stone-50/50 dark:bg-stone-900/40"
+                              className="min-h-[52px] px-3 sm:px-5 py-2 flex items-center justify-between gap-1.5 sm:gap-3 bg-stone-200/60 dark:bg-stone-800/75 hover:bg-stone-200/95 dark:hover:bg-stone-800 transition-colors"
                             >
                               <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
                                 <button
@@ -2683,19 +2761,19 @@ export default function App() {
                                     onClick={() =>
                                       handleToggleItemCompleted(item)
                                     }
-                                    className="text-sm sm:text-base font-medium cursor-pointer select-none break-words line-through text-stone-400 dark:text-stone-500"
+                                    className="text-sm sm:text-base font-medium cursor-pointer select-none break-words line-through text-stone-500 dark:text-stone-400"
                                   >
                                     {item.name}
                                   </span>
 
                                   {item.quantity && (
-                                    <span className="text-xs sm:text-sm font-mono tabular-nums text-stone-400">
+                                    <span className="text-xs sm:text-sm font-mono tabular-nums line-through text-stone-500/80 dark:text-stone-400/80">
                                       {item.quantity}
                                     </span>
                                   )}
 
                                   {parentList && (
-                                    <span className="inline-flex items-center gap-1 text-[11px] text-stone-400 dark:text-stone-500 max-w-full truncate">
+                                    <span className="inline-flex items-center gap-1 text-[11px] text-stone-500 dark:text-stone-400 max-w-full truncate">
                                       <span aria-hidden="true">·</span>
                                       {parentColor && (
                                         <span
@@ -2729,7 +2807,7 @@ export default function App() {
                                   onClick={() => setEditModalItem(item)}
                                   aria-label="Додати або змінити деталі товару"
                                   title="Додати кількість, фото, ціну чи коментар"
-                                  className="min-w-[40px] min-h-[42px] rounded-xl text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 flex items-center justify-center transition-colors"
+                                  className="min-w-[40px] min-h-[42px] rounded-xl text-stone-500 hover:text-stone-800 dark:text-stone-400 dark:hover:text-stone-200 hover:bg-stone-300/60 dark:hover:bg-stone-700 flex items-center justify-center transition-colors"
                                 >
                                   <Pencil className="w-4 h-4" />
                                 </button>
@@ -2744,27 +2822,109 @@ export default function App() {
               </div>
             )}
 
-            {/* Single Floating '+' Button at the bottom to open Add Product Modal (or Create List if no lists exist) */}
-            <button
-              type="button"
-              onClick={() => {
-                if (lists.length === 0) {
-                  setEditingList(null);
-                  setListModalOpen(true);
-                  return;
-                }
-                setSelectedCategory('food');
-                setAddProductOpen(true);
-              }}
-              aria-label={
-                lists.length === 0
-                  ? 'Створити новий список'
-                  : 'Додати новий продукт'
-              }
-              className="fixed bottom-[calc(5rem+env(safe-area-inset-bottom))] md:bottom-8 right-5 z-30 w-14 h-14 rounded-2xl bg-amber-600 hover:bg-amber-700 active:scale-95 text-white shadow-lg shadow-amber-600/25 flex items-center justify-center transition-all"
-            >
-              <Plus className="w-7 h-7 stroke-[2.5]" />
-            </button>
+            {/* True Floating Draggable '+' Action Button rendered via Portal */}
+            {typeof document !== 'undefined' &&
+              createPortal(
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    if (e.pointerType === 'mouse' && e.button !== 0) return;
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    fabDragRef.current = {
+                      pointerId: e.pointerId,
+                      startClientX: e.clientX,
+                      startClientY: e.clientY,
+                      origX: rect.left,
+                      origY: rect.top,
+                      moved: false,
+                    };
+                    try {
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                    } catch {
+                      // ignore
+                    }
+                  }}
+                  onPointerMove={(e) => {
+                    const drag = fabDragRef.current;
+                    if (!drag || drag.pointerId !== e.pointerId) return;
+                    const dx = e.clientX - drag.startClientX;
+                    const dy = e.clientY - drag.startClientY;
+                    if (!drag.moved && Math.hypot(dx, dy) > 8) {
+                      drag.moved = true;
+                    }
+                    if (drag.moved) {
+                      const nextX = Math.min(
+                        Math.max(12, drag.origX + dx),
+                        Math.max(12, window.innerWidth - 68)
+                      );
+                      const nextY = Math.min(
+                        Math.max(68, drag.origY + dy),
+                        Math.max(68, window.innerHeight - 84)
+                      );
+                      setFabPos({ x: nextX, y: nextY });
+                    }
+                  }}
+                  onPointerUp={(e) => {
+                    const drag = fabDragRef.current;
+                    if (!drag || drag.pointerId !== e.pointerId) return;
+                    fabDragRef.current = null;
+                    if (drag.moved) {
+                      const dx = e.clientX - drag.startClientX;
+                      const dy = e.clientY - drag.startClientY;
+                      const finalPos = {
+                        x: Math.min(
+                          Math.max(12, drag.origX + dx),
+                          Math.max(12, window.innerWidth - 68)
+                        ),
+                        y: Math.min(
+                          Math.max(68, drag.origY + dy),
+                          Math.max(68, window.innerHeight - 84)
+                        ),
+                      };
+                      setFabPos(finalPos);
+                      try {
+                        window.localStorage.setItem(
+                          STORAGE_FAB_POS_KEY,
+                          JSON.stringify(finalPos)
+                        );
+                      } catch {
+                        // ignore
+                      }
+                      return;
+                    }
+                    if (lists.length === 0) {
+                      setEditingList(null);
+                      setListModalOpen(true);
+                      return;
+                    }
+                    setSelectedCategory('food');
+                    setAddProductOpen(true);
+                  }}
+                  onPointerCancel={() => {
+                    fabDragRef.current = null;
+                  }}
+                  style={
+                    fabPos
+                      ? {
+                          left: `${fabPos.x}px`,
+                          top: `${fabPos.y}px`,
+                          right: 'auto',
+                          bottom: 'auto',
+                        }
+                      : undefined
+                  }
+                  aria-label={
+                    lists.length === 0
+                      ? 'Створити новий список'
+                      : 'Додати новий продукт'
+                  }
+                  title="Натисніть, щоб додати товар, або перетягніть кнопку у зручне місце"
+                  className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] md:bottom-8 right-5 z-40 w-14 h-14 rounded-full bg-amber-600 hover:bg-amber-700 active:scale-95 text-white shadow-xl shadow-amber-600/35 ring-2 ring-white/85 dark:ring-stone-900/85 flex items-center justify-center transition-colors touch-none select-none cursor-pointer"
+                >
+                  <Plus className="w-7 h-7 stroke-[2.75]" />
+                </button>,
+                document.body
+              )}
           </div>
         )}
 
@@ -3455,6 +3615,63 @@ export default function App() {
         onSave={handleSaveListSettings}
         onDelete={handleDeleteList}
       />
+
+      {/* Confirm Clear Purchased Items Modal */}
+      {confirmClearPurchasedOpen && (
+        <div
+          className="fixed inset-0 z-[70] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overscroll-contain"
+          onClick={() => setConfirmClearPurchasedOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm bg-white dark:bg-stone-900 rounded-3xl border border-stone-200 dark:border-stone-800 p-5 sm:p-6 space-y-4 shadow-2xl overscroll-contain"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-11 h-11 rounded-2xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="w-5 h-5" />
+                </div>
+                <h3 className="text-base sm:text-lg font-bold text-stone-900 dark:text-stone-100">
+                  Очистити куплені?
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConfirmClearPurchasedOpen(false)}
+                aria-label="Закрити"
+                className="min-w-[38px] min-h-[38px] -mr-1.5 -mt-1 rounded-xl flex items-center justify-center text-stone-500 hover:text-stone-900 dark:hover:text-stone-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-sm text-stone-600 dark:text-stone-300 leading-relaxed">
+              Ви впевнені, що хочете видалити всі викреслені товари (
+              {completedVisibleItems.length} шт.)? Цю дію неможливо скасувати.
+            </p>
+
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setConfirmClearPurchasedOpen(false)}
+                className="h-11 rounded-2xl border border-stone-300 dark:border-stone-700 text-xs sm:text-sm font-semibold text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
+              >
+                Скасувати
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmClearPurchasedOpen(false);
+                  void handleClearPurchased();
+                }}
+                className="h-11 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold transition-colors"
+              >
+                Так, очистити
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

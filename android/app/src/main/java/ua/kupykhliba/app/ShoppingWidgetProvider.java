@@ -10,12 +10,15 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.util.TypedValue;
+import android.view.View;
 import android.widget.RemoteViews;
-import java.util.List;
 
 public class ShoppingWidgetProvider extends AppWidgetProvider {
     public static final String ACTION_TOGGLE_ITEM = "ua.kupykhliba.app.WIDGET_TOGGLE_ITEM";
+    public static final String ACTION_TOGGLE_DROPDOWN = "ua.kupykhliba.app.WIDGET_TOGGLE_DROPDOWN";
+    public static final String ACTION_SELECT_LIST = "ua.kupykhliba.app.WIDGET_SELECT_LIST";
     public static final String EXTRA_ITEM_ID = "extra_item_id";
+    public static final String EXTRA_LIST_ID = "extra_list_id";
 
     @Override
     public void onUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
@@ -23,6 +26,7 @@ public class ShoppingWidgetProvider extends AppWidgetProvider {
             updateAppWidget(context, appWidgetManager, appWidgetId);
         }
         appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetIds, R.id.widget_list_view);
+        appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetIds, R.id.widget_dropdown_list);
     }
 
     @Override
@@ -35,15 +39,29 @@ public class ShoppingWidgetProvider extends AppWidgetProvider {
         super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions);
         updateAppWidget(context, appWidgetManager, appWidgetId);
         appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetId, R.id.widget_list_view);
+        appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetId, R.id.widget_dropdown_list);
     }
 
     @Override
     public void onReceive(Context context, Intent intent) {
         super.onReceive(context, intent);
-        if (intent != null && ACTION_TOGGLE_ITEM.equals(intent.getAction())) {
+        if (intent == null || intent.getAction() == null) return;
+        String action = intent.getAction();
+
+        if (ACTION_TOGGLE_ITEM.equals(action)) {
             String itemId = intent.getStringExtra(EXTRA_ITEM_ID);
             if (itemId != null && !itemId.isEmpty()) {
-                WidgetStorage.markItemCompletedFromWidget(context, itemId);
+                WidgetStorage.toggleItemCompletedFromWidget(context, itemId);
+                WidgetStorage.refreshAllWidgets(context);
+            }
+        } else if (ACTION_TOGGLE_DROPDOWN.equals(action)) {
+            boolean nextOpen = !WidgetStorage.isDropdownOpen(context);
+            WidgetStorage.setDropdownOpen(context, nextOpen);
+            WidgetStorage.refreshAllWidgets(context);
+        } else if (ACTION_SELECT_LIST.equals(action)) {
+            String listId = intent.getStringExtra(EXTRA_LIST_ID);
+            if (listId != null && !listId.isEmpty()) {
+                WidgetStorage.setPinnedListId(context, listId);
                 WidgetStorage.refreshAllWidgets(context);
             }
         }
@@ -56,8 +74,9 @@ public class ShoppingWidgetProvider extends AppWidgetProvider {
         int appWidgetId
     ) {
         WidgetStorage.WidgetSettings settings = WidgetStorage.getSettings(context);
-        List<WidgetStorage.WidgetItemEntry> items = WidgetStorage.getDisplayItems(context);
+        int activeCount = WidgetStorage.getActiveCount(context);
         String title = WidgetStorage.getDisplayTitle(context);
+        boolean dropdownOpen = WidgetStorage.isDropdownOpen(context);
 
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.shopping_widget);
 
@@ -82,7 +101,7 @@ public class ShoppingWidgetProvider extends AppWidgetProvider {
             Math.min(24f, settings.fontSizeSp + 1f)
         );
 
-        views.setTextViewText(R.id.widget_count_badge, String.valueOf(items.size()));
+        views.setTextViewText(R.id.widget_count_badge, String.valueOf(activeCount));
         views.setTextColor(R.id.widget_empty_view, emptyColor);
         views.setTextViewTextSize(
             R.id.widget_empty_view,
@@ -90,20 +109,59 @@ public class ShoppingWidgetProvider extends AppWidgetProvider {
             settings.fontSizeSp
         );
 
-        // Open MainActivity when tapping widget header or empty area
-        Intent launchIntent = new Intent(context, MainActivity.class);
-        launchIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        views.setImageViewResource(
+            R.id.widget_dropdown_arrow,
+            dropdownOpen ? R.drawable.widget_ic_chevron_up : R.drawable.widget_ic_chevron_down
+        );
+        views.setViewVisibility(
+            R.id.widget_dropdown_panel,
+            dropdownOpen ? View.VISIBLE : View.GONE
+        );
+        views.setImageViewResource(
+            R.id.widget_dropdown_bg,
+            isDark ? R.drawable.widget_dropdown_bg_dark : R.drawable.widget_dropdown_bg_light
+        );
+
         int immutableFlags =
             PendingIntent.FLAG_UPDATE_CURRENT |
             (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
+
+        // Open MainActivity when tapping app icon or empty state
+        Intent launchIntent = new Intent(context, MainActivity.class);
+        launchIntent.setAction("ua.kupykhliba.app.WIDGET_OPEN_APP");
+        launchIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent openAppPending = PendingIntent.getActivity(
             context,
             appWidgetId,
             launchIntent,
             immutableFlags
         );
-        views.setOnClickPendingIntent(R.id.widget_header_open, openAppPending);
+        views.setOnClickPendingIntent(R.id.widget_app_icon_open, openAppPending);
         views.setOnClickPendingIntent(R.id.widget_empty_view, openAppPending);
+
+        // Open MainActivity directly into Add Product modal when tapping "+" button
+        Intent addIntent = new Intent(context, MainActivity.class);
+        addIntent.setAction("ua.kupykhliba.app.WIDGET_OPEN_ADD");
+        addIntent.putExtra("openAddProduct", true);
+        addIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent openAddPending = PendingIntent.getActivity(
+            context,
+            30000 + appWidgetId,
+            addIntent,
+            immutableFlags
+        );
+        views.setOnClickPendingIntent(R.id.widget_add_btn, openAddPending);
+
+        // Toggle in-widget dropdown when tapping the list title/chevron selector
+        Intent dropdownToggleIntent = new Intent(context, ShoppingWidgetProvider.class);
+        dropdownToggleIntent.setAction(ACTION_TOGGLE_DROPDOWN);
+        PendingIntent dropdownTogglePending = PendingIntent.getBroadcast(
+            context,
+            40000 + appWidgetId,
+            dropdownToggleIntent,
+            immutableFlags
+        );
+        views.setOnClickPendingIntent(R.id.widget_list_selector_btn, dropdownTogglePending);
 
         // Open Configure Activity when tapping settings gear icon
         Intent configIntent = new Intent(context, ShoppingWidgetConfigureActivity.class);
@@ -124,12 +182,13 @@ public class ShoppingWidgetProvider extends AppWidgetProvider {
         views.setRemoteAdapter(R.id.widget_list_view, serviceIntent);
         views.setEmptyView(R.id.widget_list_view, R.id.widget_empty_view);
 
-        // Click template so tapping an item row marks it completed directly from the widget
-        Intent toggleTemplateIntent = new Intent(context, ShoppingWidgetProvider.class);
-        toggleTemplateIntent.setAction(ACTION_TOGGLE_ITEM);
         int mutableFlags =
             PendingIntent.FLAG_UPDATE_CURRENT |
             (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? PendingIntent.FLAG_MUTABLE : 0);
+
+        // Click template so tapping an item row toggles completed state directly from the widget
+        Intent toggleTemplateIntent = new Intent(context, ShoppingWidgetProvider.class);
+        toggleTemplateIntent.setAction(ACTION_TOGGLE_ITEM);
         PendingIntent toggleTemplatePending = PendingIntent.getBroadcast(
             context,
             20000 + appWidgetId,
@@ -137,6 +196,24 @@ public class ShoppingWidgetProvider extends AppWidgetProvider {
             mutableFlags
         );
         views.setPendingIntentTemplate(R.id.widget_list_view, toggleTemplatePending);
+
+        // Adapter + template for in-widget list selector dropdown
+        Intent dropdownServiceIntent = new Intent(context, ShoppingWidgetDropdownService.class);
+        dropdownServiceIntent.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);
+        dropdownServiceIntent.setData(
+            Uri.parse(dropdownServiceIntent.toUri(Intent.URI_INTENT_SCHEME))
+        );
+        views.setRemoteAdapter(R.id.widget_dropdown_list, dropdownServiceIntent);
+
+        Intent selectListTemplateIntent = new Intent(context, ShoppingWidgetProvider.class);
+        selectListTemplateIntent.setAction(ACTION_SELECT_LIST);
+        PendingIntent selectListTemplatePending = PendingIntent.getBroadcast(
+            context,
+            50000 + appWidgetId,
+            selectListTemplateIntent,
+            mutableFlags
+        );
+        views.setPendingIntentTemplate(R.id.widget_dropdown_list, selectListTemplatePending);
 
         appWidgetManager.updateAppWidget(appWidgetId, views);
     }
