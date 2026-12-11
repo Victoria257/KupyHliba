@@ -18,6 +18,7 @@ import {
   hasItemAdditionalInfo,
 } from '../types';
 import { ResilientImage } from './ResilientImage';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 
 interface ItemInfoModalProps {
   item: ShoppingItem | null;
@@ -36,6 +37,8 @@ export const ItemInfoModal: React.FC<ItemInfoModalProps> = ({
   onClose,
   onEditItem,
 }) => {
+  useBodyScrollLock(Boolean(item));
+
   if (!item) return null;
 
   const { whitelistMatches, blacklistMatches } = hasItemAdditionalInfo(
@@ -55,11 +58,11 @@ export const ItemInfoModal: React.FC<ItemInfoModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 overscroll-contain"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg bg-white dark:bg-stone-900 rounded-t-3xl sm:rounded-3xl border border-stone-200 dark:border-stone-800 max-h-[90vh] flex flex-col overflow-hidden shadow-2xl"
+        className="w-full max-w-lg bg-white dark:bg-stone-900 rounded-t-3xl sm:rounded-3xl border border-stone-200 dark:border-stone-800 max-h-[90vh] flex flex-col overflow-hidden shadow-2xl overscroll-contain"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Drag handle for mobile bottom sheet */}

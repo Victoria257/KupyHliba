@@ -17,6 +17,7 @@ import {
   formatPriceItem,
   findMatchingCatalogProducts,
 } from '../types';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 
 interface ShareModalProps {
   isOpen: boolean;
@@ -39,6 +40,8 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [includeHints, setIncludeHints] = useState(true);
   const [copied, setCopied] = useState(false);
+
+  useBodyScrollLock(isOpen);
 
   useEffect(() => {
     if (isOpen) {
@@ -173,11 +176,11 @@ export const ShareModal: React.FC<ShareModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 overscroll-contain"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg bg-white dark:bg-stone-900 rounded-t-3xl sm:rounded-3xl border border-stone-200 dark:border-stone-800 max-h-[92vh] flex flex-col overflow-hidden shadow-2xl"
+        className="w-full max-w-lg bg-white dark:bg-stone-900 rounded-t-3xl sm:rounded-3xl border border-stone-200 dark:border-stone-800 max-h-[92vh] flex flex-col overflow-hidden shadow-2xl overscroll-contain"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="w-10 h-1.5 bg-stone-300 dark:bg-stone-700 rounded-full mx-auto mt-3 sm:hidden" />

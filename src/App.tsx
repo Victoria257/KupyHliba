@@ -43,6 +43,9 @@ import {
   Copy,
   AlertCircle,
   RefreshCw,
+  ChevronDown,
+  ChevronUp,
+  Trash2,
 } from 'lucide-react';
 import {
   db,
@@ -59,9 +62,14 @@ import {
   CategoryMeta,
   ListColorKey,
   PriceMode,
+  WidgetSettings,
   LIST_COLORS,
   loadStoredCategories,
   saveStoredCategories,
+  loadWidgetSettings,
+  saveWidgetSettings,
+  getCategoryDotClass,
+  getCategoryHexColor,
   hasItemAdditionalInfo,
 } from './types';
 import { ItemInfoModal } from './components/ItemInfoModal';
@@ -70,7 +78,9 @@ import { ShareModal } from './components/ShareModal';
 import { ListSettingsModal } from './components/ListSettingsModal';
 import { CatalogSection } from './components/CatalogSection';
 import { FamilySection } from './components/FamilySection';
+import { RoundedSelectField } from './components/RoundedSelectField';
 import { usePWAInstall } from './hooks/usePWAInstall';
+import { useBodyScrollLock } from './hooks/useBodyScrollLock';
 
 type ActiveSection = 'lists' | 'whitelist' | 'blacklist' | 'settings';
 
@@ -85,6 +95,27 @@ interface NativeGoogleAuthPlugin {
 
 const NativeGoogleAuth =
   registerPlugin<NativeGoogleAuthPlugin>('NativeGoogleAuth');
+
+interface WidgetBridgePlugin {
+  syncWidgetData(options: {
+    activeListId: string;
+    lists: Array<{ id: string; title: string }>;
+    items: Array<{
+      id: string;
+      listId: string;
+      name: string;
+      quantity: string;
+      categoryColor: string;
+    }>;
+  }): Promise<void>;
+  updateWidgetSettings(options: WidgetSettings): Promise<void>;
+  getWidgetSettings(): Promise<WidgetSettings>;
+  consumePendingToggles(): Promise<{
+    toggles: Array<{ id: string; completed: boolean; updatedAt: number }>;
+  }>;
+}
+
+const WidgetBridge = registerPlugin<WidgetBridgePlugin>('WidgetBridge');
 
 interface AndroidCertHint {
   packageName?: string;
@@ -355,6 +386,44 @@ export default function App() {
   const [addProductOpen, setAddProductOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useBodyScrollLock(burgerOpen || addProductOpen || authModalOpen);
+
+  // Completed items bottom section collapse state
+  const [completedExpanded, setCompletedExpanded] = useState<boolean>(() => {
+    try {
+      return (
+        window.localStorage.getItem('kupykhliba_completed_expanded_v1') !==
+        'false'
+      );
+    } catch {
+      return true;
+    }
+  });
+
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(
+        'kupykhliba_completed_expanded_v1',
+        completedExpanded ? 'true' : 'false'
+      );
+    } catch {
+      // ignore storage errors
+    }
+  }, [completedExpanded]);
+
+  // Home screen widget appearance & target list settings
+  const [widgetSettings, setWidgetSettings] = useState<WidgetSettings>(() =>
+    loadWidgetSettings()
+  );
+
+  const handleUpdateWidgetSettings = useCallback((next: WidgetSettings) => {
+    setWidgetSettings(next);
+    saveWidgetSettings(next);
+    if (Capacitor.isNativePlatform()) {
+      void WidgetBridge.updateWidgetSettings(next).catch(() => {});
+    }
+  }, []);
 
   // Data state (Firestore + local phone cache when signed in, localStorage when signed out)
   const [cloudLists, setCloudLists] = useState<ShoppingList[]>(
@@ -1021,10 +1090,17 @@ export default function App() {
     return items.filter((i) => i.listId === selectedListId);
   }, [items, selectedListId]);
 
-  const purchasedItemsInView = useMemo(
+  const activeVisibleItems = useMemo(
+    () => visibleItems.filter((i) => !i.completed),
+    [visibleItems]
+  );
+
+  const completedVisibleItems = useMemo(
     () => visibleItems.filter((i) => i.completed),
     [visibleItems]
   );
+
+  const purchasedItemsInView = completedVisibleItems;
 
   // Calculate estimated budget summary for visible items
   const budgetSummary = useMemo(() => {
@@ -1069,6 +1145,130 @@ export default function App() {
     }
     return [...categories, ...extra];
   }, [categories, visibleItems]);
+
+  // Sync active items snapshot and settings to native Android Home Screen Widget
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+
+    const catByKey = new Map(renderCategories.map((c) => [c.key, c]));
+    const activeItemsPayload = items
+      .filter((i) => !i.completed)
+      .slice(0, 200)
+      .map((i) => ({
+        id: i.id,
+        listId: i.listId,
+        name: i.name,
+        quantity: i.quantity || '',
+        categoryColor: getCategoryHexColor(catByKey.get(i.category)),
+      }));
+
+    const listsPayload = lists.map((l) => ({
+      id: l.id,
+      title: l.title,
+    }));
+
+    void WidgetBridge.syncWidgetData({
+      activeListId: selectedListId,
+      lists: listsPayload,
+      items: activeItemsPayload,
+    }).catch(() => {});
+  }, [items, lists, selectedListId, renderCategories]);
+
+  // Reconcile toggles & settings changed directly from Android home screen widget on app open/resume
+  const itemsRef = useRef(items);
+  itemsRef.current = items;
+  const userRef = useRef(user);
+  userRef.current = user;
+  const subItemsByListRef = useRef(subItemsByList);
+  subItemsByListRef.current = subItemsByList;
+  const legacyItemsRef = useRef(legacyItems);
+  legacyItemsRef.current = legacyItems;
+
+  const reconcileFromWidget = useCallback(async () => {
+    if (!Capacitor.isNativePlatform()) return;
+    try {
+      const nativeSettings = await WidgetBridge.getWidgetSettings();
+      if (nativeSettings && typeof nativeSettings.opacity === 'number') {
+        setWidgetSettings((prev) => {
+          if (
+            prev.opacity === nativeSettings.opacity &&
+            prev.fontSizeSp === nativeSettings.fontSizeSp &&
+            prev.theme === nativeSettings.theme &&
+            prev.pinnedListId === nativeSettings.pinnedListId
+          ) {
+            return prev;
+          }
+          saveWidgetSettings(nativeSettings);
+          return nativeSettings;
+        });
+      }
+
+      const res = await WidgetBridge.consumePendingToggles();
+      const toggles = res?.toggles;
+      if (!Array.isArray(toggles) || toggles.length === 0) return;
+
+      const completedIds = new Set(
+        toggles.filter((t) => t && t.id && t.completed).map((t) => t.id)
+      );
+      if (completedIds.size === 0) return;
+
+      const activeUser = userRef.current;
+      if (!activeUser) {
+        setDemoItems((prev) =>
+          prev.map((i) =>
+            completedIds.has(i.id) ? { ...i, completed: true } : i
+          )
+        );
+        return;
+      }
+
+      const affected = itemsRef.current.filter(
+        (i) => completedIds.has(i.id) && !i.completed
+      );
+      setCloudItems((prev) =>
+        prev.map((i) =>
+          completedIds.has(i.id) ? { ...i, completed: true } : i
+        )
+      );
+
+      for (const item of affected) {
+        const inSub = (subItemsByListRef.current[item.listId] || []).some(
+          (i) => i.id === item.id
+        );
+        const inLegacy = legacyItemsRef.current.some((i) => i.id === item.id);
+        if (inSub || !inLegacy) {
+          void updateDoc(doc(db, 'lists', item.listId, 'items', item.id), {
+            completed: true,
+            updatedAt: serverTimestamp(),
+          }).catch(() => {});
+        }
+        if (inLegacy) {
+          void updateDoc(doc(db, 'items', item.id), {
+            completed: true,
+            updatedAt: serverTimestamp(),
+          }).catch(() => {});
+        }
+      }
+    } catch {
+      // ignore bridge errors on non-Android platforms
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    void reconcileFromWidget();
+    const onResume = () => {
+      if (document.visibilityState === 'visible') {
+        void reconcileFromWidget();
+      }
+    };
+    document.addEventListener('visibilitychange', onResume);
+    window.addEventListener('focus', onResume);
+    return () => {
+      document.removeEventListener('visibilitychange', onResume);
+      window.removeEventListener('focus', onResume);
+    };
+  }, [reconcileFromWidget]);
 
   // Handlers
   const handleSignIn = async () => {
@@ -2256,16 +2456,23 @@ export default function App() {
               </div>
             ) : (
               <div className="space-y-4">
+                {activeVisibleItems.length === 0 &&
+                  completedVisibleItems.length > 0 && (
+                    <div className="bg-emerald-50/80 dark:bg-emerald-950/30 rounded-3xl border border-emerald-200 dark:border-emerald-800/60 p-5 text-center space-y-1">
+                      <p className="text-sm font-bold text-emerald-800 dark:text-emerald-300">
+                        Усі товари зі списку вже куплено!
+                      </p>
+                      <p className="text-xs text-emerald-700/80 dark:text-emerald-400/80">
+                        Викреслені позиції зібрані нижче у розділі «Куплено».
+                      </p>
+                    </div>
+                  )}
+
                 {renderCategories.map((categoryMeta) => {
-                  const groupItems = visibleItems.filter(
+                  const groupItems = activeVisibleItems.filter(
                     (i) => i.category === categoryMeta.key
                   );
                   if (groupItems.length === 0) return null;
-
-                  // Sort unbought first
-                  const sortedGroup = [...groupItems].sort(
-                    (a, b) => Number(a.completed) - Number(b.completed)
-                  );
 
                   return (
                     <div
@@ -2284,14 +2491,13 @@ export default function App() {
                         <span
                           className={`text-[11px] sm:text-xs font-mono tabular-nums opacity-80 shrink-0 ${categoryMeta.headerTextClass}`}
                         >
-                          {groupItems.filter((i) => !i.completed).length}{' '}
-                          активних / {groupItems.length}
+                          {groupItems.length}
                         </span>
                       </div>
 
                       {/* Group Items Rows: Minimalist per user request (ONLY Name & Quantity, plus uniform small square "і" button with 44x44px tap area) */}
                       <div className="divide-y divide-stone-100 dark:divide-stone-800/80">
-                        {sortedGroup.map((item) => {
+                        {groupItems.map((item) => {
                           const infoStatus = hasItemAdditionalInfo(
                             item,
                             catalog
@@ -2307,11 +2513,7 @@ export default function App() {
                           return (
                             <div
                               key={item.id}
-                              className={`min-h-[54px] px-3 sm:px-5 py-2 flex items-center justify-between gap-1.5 sm:gap-3 transition-colors ${
-                                item.completed
-                                  ? 'bg-stone-50/60 dark:bg-stone-900/40'
-                                  : 'hover:bg-stone-50/80 dark:hover:bg-stone-800/30'
-                              }`}
+                              className="min-h-[54px] px-3 sm:px-5 py-2 flex items-center justify-between gap-1.5 sm:gap-3 transition-colors hover:bg-stone-50/80 dark:hover:bg-stone-800/30"
                             >
                               {/* Left: Checkbox + Name + Quantity (if present) */}
                               <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
@@ -2320,24 +2522,10 @@ export default function App() {
                                   onClick={() =>
                                     handleToggleItemCompleted(item)
                                   }
-                                  aria-label={
-                                    item.completed
-                                      ? 'Позначити як некуплене'
-                                      : 'Позначити як куплене'
-                                  }
+                                  aria-label="Позначити як куплене"
                                   className="min-w-[42px] min-h-[42px] -ml-1.5 flex items-center justify-center shrink-0"
                                 >
-                                  <span
-                                    className={`w-6 h-6 rounded-lg border-2 flex items-center justify-center transition-all ${
-                                      item.completed
-                                        ? 'bg-emerald-600 border-emerald-600 text-white'
-                                        : 'border-stone-300 dark:border-stone-600 hover:border-amber-600'
-                                    }`}
-                                  >
-                                    {item.completed && (
-                                      <Check className="w-4 h-4 stroke-[2.5]" />
-                                    )}
-                                  </span>
+                                  <span className="w-6 h-6 rounded-lg border-2 border-stone-300 dark:border-stone-600 hover:border-amber-600 flex items-center justify-center transition-all" />
                                 </button>
 
                                 <div className="min-w-0 flex-1 flex items-baseline gap-x-2 gap-y-0.5 flex-wrap">
@@ -2345,23 +2533,13 @@ export default function App() {
                                     onClick={() =>
                                       handleToggleItemCompleted(item)
                                     }
-                                    className={`text-sm sm:text-base font-medium cursor-pointer select-none break-words ${
-                                      item.completed
-                                        ? 'line-through text-stone-400 dark:text-stone-500'
-                                        : 'text-stone-900 dark:text-stone-100'
-                                    }`}
+                                    className="text-sm sm:text-base font-medium cursor-pointer select-none break-words text-stone-900 dark:text-stone-100"
                                   >
                                     {item.name}
                                   </span>
 
                                   {item.quantity && (
-                                    <span
-                                      className={`text-xs sm:text-sm font-mono tabular-nums ${
-                                        item.completed
-                                          ? 'text-stone-400'
-                                          : 'text-amber-700 dark:text-amber-400 font-semibold'
-                                      }`}
-                                    >
+                                    <span className="text-xs sm:text-sm font-mono tabular-nums text-amber-700 dark:text-amber-400 font-semibold">
                                       {item.quantity}
                                     </span>
                                   )}
@@ -2374,7 +2552,9 @@ export default function App() {
                                           className={`w-2 h-2 rounded-full shrink-0 ${parentColor}`}
                                         />
                                       )}
-                                      <span className="truncate">{parentList.title}</span>
+                                      <span className="truncate">
+                                        {parentList.title}
+                                      </span>
                                     </span>
                                   )}
                                 </div>
@@ -2412,6 +2592,155 @@ export default function App() {
                     </div>
                   );
                 })}
+
+                {/* Collapsible Purchased / Crossed-out Items Section at Bottom */}
+                {completedVisibleItems.length > 0 && (
+                  <div className="bg-white/80 dark:bg-stone-900/80 rounded-3xl border border-stone-200 dark:border-stone-800 overflow-hidden">
+                    <div
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => setCompletedExpanded((prev) => !prev)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          setCompletedExpanded((prev) => !prev);
+                        }
+                      }}
+                      aria-expanded={completedExpanded}
+                      className="px-3.5 sm:px-5 py-3 bg-stone-100/90 dark:bg-stone-800/70 border-b border-stone-200/80 dark:border-stone-800 flex items-center justify-between gap-2 cursor-pointer select-none"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="w-5 h-5 rounded-md bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                          <Check className="w-3.5 h-3.5 stroke-[2.5]" />
+                        </span>
+                        <h3 className="text-xs font-bold tracking-wide text-stone-700 dark:text-stone-200 truncate">
+                          Куплено
+                        </h3>
+                        <span className="px-2 py-0.5 rounded-full bg-stone-200/90 dark:bg-stone-700 text-[11px] font-mono font-bold tabular-nums text-stone-700 dark:text-stone-200 shrink-0">
+                          {completedVisibleItems.length}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleClearPurchased();
+                          }}
+                          title="Очистити куплені"
+                          className="h-8 px-2.5 rounded-xl text-[11px] font-semibold text-stone-500 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center gap-1 transition-colors"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Очистити</span>
+                        </button>
+                        <span className="w-7 h-7 rounded-xl flex items-center justify-center text-stone-500 dark:text-stone-400">
+                          {completedExpanded ? (
+                            <ChevronUp className="w-4 h-4" />
+                          ) : (
+                            <ChevronDown className="w-4 h-4" />
+                          )}
+                        </span>
+                      </div>
+                    </div>
+
+                    {completedExpanded && (
+                      <div className="divide-y divide-stone-100 dark:divide-stone-800/80">
+                        {completedVisibleItems.map((item) => {
+                          const infoStatus = hasItemAdditionalInfo(
+                            item,
+                            catalog
+                          );
+                          const parentList =
+                            selectedListId === 'ALL'
+                              ? lists.find((l) => l.id === item.listId)
+                              : null;
+                          const parentColor = parentList
+                            ? LIST_COLORS[parentList.color]?.dotClass
+                            : null;
+
+                          return (
+                            <div
+                              key={item.id}
+                              className="min-h-[52px] px-3 sm:px-5 py-2 flex items-center justify-between gap-1.5 sm:gap-3 bg-stone-50/50 dark:bg-stone-900/40"
+                            >
+                              <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    handleToggleItemCompleted(item)
+                                  }
+                                  aria-label="Позначити як некуплене"
+                                  className="min-w-[42px] min-h-[42px] -ml-1.5 flex items-center justify-center shrink-0"
+                                >
+                                  <span className="w-6 h-6 rounded-lg border-2 bg-emerald-600 border-emerald-600 text-white flex items-center justify-center transition-all">
+                                    <Check className="w-4 h-4 stroke-[2.5]" />
+                                  </span>
+                                </button>
+
+                                <div className="min-w-0 flex-1 flex items-baseline gap-x-2 gap-y-0.5 flex-wrap">
+                                  <span
+                                    onClick={() =>
+                                      handleToggleItemCompleted(item)
+                                    }
+                                    className="text-sm sm:text-base font-medium cursor-pointer select-none break-words line-through text-stone-400 dark:text-stone-500"
+                                  >
+                                    {item.name}
+                                  </span>
+
+                                  {item.quantity && (
+                                    <span className="text-xs sm:text-sm font-mono tabular-nums text-stone-400">
+                                      {item.quantity}
+                                    </span>
+                                  )}
+
+                                  {parentList && (
+                                    <span className="inline-flex items-center gap-1 text-[11px] text-stone-400 dark:text-stone-500 max-w-full truncate">
+                                      <span aria-hidden="true">·</span>
+                                      {parentColor && (
+                                        <span
+                                          className={`w-2 h-2 rounded-full shrink-0 ${parentColor}`}
+                                        />
+                                      )}
+                                      <span className="truncate">
+                                        {parentList.title}
+                                      </span>
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+
+                              <div className="flex items-center gap-0.5 shrink-0">
+                                {infoStatus.hasInfo && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setInfoModalItem(item)}
+                                    title="Відкрити повну інформацію, фото та підказки з Білого/Чорного списку"
+                                    className="min-w-[42px] min-h-[42px] flex items-center justify-center group"
+                                  >
+                                    <span className="w-6 h-6 rounded-md bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700 group-hover:bg-amber-200 dark:group-hover:bg-amber-900 flex items-center justify-center italic font-serif text-xs font-bold leading-none transition-colors">
+                                      і
+                                    </span>
+                                  </button>
+                                )}
+
+                                <button
+                                  type="button"
+                                  onClick={() => setEditModalItem(item)}
+                                  aria-label="Додати або змінити деталі товару"
+                                  title="Додати кількість, фото, ціну чи коментар"
+                                  className="min-w-[40px] min-h-[42px] rounded-xl text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 flex items-center justify-center transition-colors"
+                                >
+                                  <Pencil className="w-4 h-4" />
+                                </button>
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             )}
 
@@ -2549,6 +2878,8 @@ export default function App() {
               setEditingList(list);
               setListModalOpen(true);
             }}
+            widgetSettings={widgetSettings}
+            onUpdateWidgetSettings={handleUpdateWidgetSettings}
           />
         )}
       </main>
@@ -2556,11 +2887,11 @@ export default function App() {
       {/* AUTHORIZATION & ACCOUNT MODAL (Opened by Person Icon in Top-Right) */}
       {authModalOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overscroll-contain"
           onClick={() => setAuthModalOpen(false)}
         >
           <div
-            className="w-full max-w-md bg-white dark:bg-stone-900 rounded-t-3xl sm:rounded-3xl border border-stone-200 dark:border-stone-800 p-6 space-y-5 shadow-2xl"
+            className="w-full max-w-md bg-white dark:bg-stone-900 rounded-t-3xl sm:rounded-3xl border border-stone-200 dark:border-stone-800 p-6 space-y-5 shadow-2xl overscroll-contain"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="w-10 h-1.5 bg-stone-300 dark:bg-stone-700 rounded-full mx-auto -mt-2 mb-1 sm:hidden" />
@@ -2721,11 +3052,11 @@ export default function App() {
       {/* BURGER MENU DRAWER: Switch Shopping Lists, Select "Загальний список", or Create New List */}
       {burgerOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex justify-start"
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex justify-start overscroll-contain"
           onClick={() => setBurgerOpen(false)}
         >
           <div
-            className="w-80 max-w-[86vw] h-full bg-white dark:bg-stone-900 border-r border-stone-200 dark:border-stone-800 flex flex-col justify-between shadow-2xl overflow-hidden"
+            className="w-80 max-w-[86vw] h-full bg-white dark:bg-stone-900 border-r border-stone-200 dark:border-stone-800 flex flex-col justify-between shadow-2xl overflow-hidden overscroll-contain"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Drawer Header */}
@@ -2756,7 +3087,7 @@ export default function App() {
             </div>
 
             {/* Scrollable Lists & Sections */}
-            <div className="flex-1 overflow-y-auto p-3.5 sm:p-4 space-y-4 sm:space-y-5">
+            <div className="flex-1 overflow-y-auto overscroll-contain p-3.5 sm:p-4 space-y-4 sm:space-y-5">
               {/* Create New List Button */}
               <button
                 type="button"
@@ -2904,11 +3235,11 @@ export default function App() {
           - Bottom: Категорія (default "Продукти") selected from a dropdown list, including "Інше" */}
       {addProductOpen && (
         <div
-          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+          className="fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overscroll-contain"
           onClick={() => setAddProductOpen(false)}
         >
           <div
-            className="w-full max-w-lg bg-white dark:bg-stone-900 rounded-t-3xl sm:rounded-3xl border border-stone-200 dark:border-stone-800 p-4 sm:p-6 space-y-4 shadow-2xl overflow-hidden"
+            className="w-full max-w-lg bg-white dark:bg-stone-900 rounded-t-3xl sm:rounded-3xl border border-stone-200 dark:border-stone-800 p-4 sm:p-6 space-y-4 shadow-2xl overflow-hidden overscroll-contain"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="w-10 h-1.5 bg-stone-300 dark:bg-stone-700 rounded-full mx-auto -mt-1 mb-1 sm:hidden" />
@@ -2969,17 +3300,17 @@ export default function App() {
                   Категорія товару
                 </label>
                 <div className="flex items-center gap-2">
-                  <select
+                  <RoundedSelectField
                     value={selectedCategory}
-                    onChange={(e) => setSelectedCategory(e.target.value)}
-                    className="flex-1 min-w-0 h-11 sm:h-12 px-3 rounded-2xl bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 text-sm font-medium text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
-                  >
-                    {categories.map((cat) => (
-                      <option key={cat.key} value={cat.key}>
-                        {cat.label}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(val) => setSelectedCategory(val)}
+                    modalTitle="Категорія товару"
+                    options={categories.map((cat) => ({
+                      value: cat.key,
+                      label: cat.label,
+                      dotClass: getCategoryDotClass(cat),
+                    }))}
+                    triggerClassName="flex-1 min-w-0 h-11 sm:h-12 px-3 rounded-2xl bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 text-sm font-medium text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+                  />
 
                   <button
                     type="submit"
@@ -3004,17 +3335,17 @@ export default function App() {
                   <span className="text-xs font-semibold text-stone-600 dark:text-stone-400">
                     У який список додати:
                   </span>
-                  <select
+                  <RoundedSelectField
                     value={targetListForAllView}
-                    onChange={(e) => setTargetListForAllView(e.target.value)}
-                    className="min-w-0 max-w-full h-10 px-3 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 text-xs font-semibold text-stone-800 dark:text-stone-200"
-                  >
-                    {lists.map((l) => (
-                      <option key={l.id} value={l.id}>
-                        {l.title}
-                      </option>
-                    ))}
-                  </select>
+                    onChange={(val) => setTargetListForAllView(val)}
+                    modalTitle="У який список додати"
+                    options={lists.map((l) => ({
+                      value: l.id,
+                      label: l.title,
+                      dotClass: LIST_COLORS[l.color]?.dotClass,
+                    }))}
+                    triggerClassName="min-w-[160px] max-w-full h-10 px-3 rounded-2xl bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 text-xs font-semibold text-stone-800 dark:text-stone-200"
+                  />
                 </div>
               )}
             </form>

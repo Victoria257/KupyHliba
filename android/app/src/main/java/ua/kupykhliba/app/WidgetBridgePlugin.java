@@ -1,0 +1,80 @@
+package ua.kupykhliba.app;
+
+import android.content.Context;
+import com.getcapacitor.JSArray;
+import com.getcapacitor.JSObject;
+import com.getcapacitor.Plugin;
+import com.getcapacitor.PluginCall;
+import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.CapacitorPlugin;
+import org.json.JSONArray;
+
+@CapacitorPlugin(name = "WidgetBridge")
+public class WidgetBridgePlugin extends Plugin {
+
+    @PluginMethod
+    public void syncWidgetData(PluginCall call) {
+        Context context = getContext();
+        if (context == null) {
+            call.resolve();
+            return;
+        }
+        String activeListId = call.getString("activeListId", "ALL");
+        JSArray lists = call.getArray("lists", new JSArray());
+        JSArray items = call.getArray("items", new JSArray());
+
+        WidgetStorage.saveData(
+            context,
+            activeListId,
+            lists != null ? lists.toString() : "[]",
+            items != null ? items.toString() : "[]"
+        );
+        WidgetStorage.refreshAllWidgets(context);
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void updateWidgetSettings(PluginCall call) {
+        Context context = getContext();
+        if (context == null) {
+            call.resolve();
+            return;
+        }
+        WidgetStorage.WidgetSettings existing = WidgetStorage.getSettings(context);
+        int opacity = call.getInt("opacity", existing.opacity);
+        int fontSizeSp = call.getInt("fontSizeSp", existing.fontSizeSp);
+        String theme = call.getString("theme", existing.theme);
+        String pinnedListId = call.getString("pinnedListId", existing.pinnedListId);
+
+        WidgetStorage.saveSettings(context, opacity, fontSizeSp, theme, pinnedListId);
+        WidgetStorage.refreshAllWidgets(context);
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void getWidgetSettings(PluginCall call) {
+        Context context = getContext();
+        WidgetStorage.WidgetSettings current = context != null
+            ? WidgetStorage.getSettings(context)
+            : new WidgetStorage.WidgetSettings(85, 15, "light", "ACTIVE");
+
+        JSObject ret = new JSObject();
+        ret.put("opacity", current.opacity);
+        ret.put("fontSizeSp", current.fontSizeSp);
+        ret.put("theme", current.theme);
+        ret.put("pinnedListId", current.pinnedListId);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void consumePendingToggles(PluginCall call) {
+        Context context = getContext();
+        JSONArray toggles = context != null
+            ? WidgetStorage.consumePendingToggles(context)
+            : new JSONArray();
+
+        JSObject ret = new JSObject();
+        ret.put("toggles", toggles);
+        call.resolve(ret);
+    }
+}

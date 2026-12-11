@@ -4,4 +4,8 @@
     <string name="title_activity_main">КупиХліба</string>
     <string name="package_name">ua.kupykhliba.app</string>
     <string name="custom_url_scheme">ua.kupykhliba.app</string>
+    <string name="widget_description">Список покупок КупиХліба — розтягуйте до будь-якого розміру та налаштовуйте прозорість і шрифт</string>
+    <string name="widget_empty_text">Список порожній або відкрийте додаток для синхронізації</string>
+    <string name="widget_settings_desc">Налаштування віджета</string>
+    <string name="widget_settings_title">Налаштування віджета</string>
 </resources>

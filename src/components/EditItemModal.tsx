@@ -8,8 +8,11 @@ import {
   CATEGORIES,
   PRESET_PHOTOS,
   compressImageFile,
+  getCategoryDotClass,
 } from '../types';
 import { ResilientImage } from './ResilientImage';
+import { RoundedSelectField } from './RoundedSelectField';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 
 interface EditItemModalProps {
   item: ShoppingItem | null;
@@ -50,6 +53,8 @@ export const EditItemModal: React.FC<EditItemModalProps> = ({
   const [priceMax, setPriceMax] = useState('');
   const [saving, setSaving] = useState(false);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+
+  useBodyScrollLock(Boolean(item));
 
   useEffect(() => {
     if (item) {
@@ -108,11 +113,11 @@ export const EditItemModal: React.FC<EditItemModalProps> = ({
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4"
+      className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 overscroll-contain"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-lg bg-white dark:bg-stone-900 rounded-t-3xl sm:rounded-3xl border border-stone-200 dark:border-stone-800 max-h-[92vh] flex flex-col overflow-hidden shadow-2xl"
+        className="w-full max-w-lg bg-white dark:bg-stone-900 rounded-t-3xl sm:rounded-3xl border border-stone-200 dark:border-stone-800 max-h-[92vh] flex flex-col overflow-hidden shadow-2xl overscroll-contain"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="w-10 h-1.5 bg-stone-300 dark:bg-stone-700 rounded-full mx-auto mt-3 sm:hidden" />
@@ -167,17 +172,17 @@ export const EditItemModal: React.FC<EditItemModalProps> = ({
             <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1.5">
               Категорія
             </label>
-            <select
+            <RoundedSelectField
               value={category}
-              onChange={(e) => setCategory(e.target.value)}
-              className="w-full h-11 px-3.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 text-sm font-medium text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
-            >
-              {categories.map((c) => (
-                <option key={c.key} value={c.key}>
-                  {c.label}
-                </option>
-              ))}
-            </select>
+              onChange={(val) => setCategory(val)}
+              modalTitle="Категорія товару"
+              options={categories.map((c) => ({
+                value: c.key,
+                label: c.label,
+                dotClass: getCategoryDotClass(c),
+              }))}
+              triggerClassName="w-full h-11 px-3.5 rounded-2xl bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 text-sm font-medium text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+            />
           </div>
 
           {/* Estimated Price: None / Exact / Range (Від-До) */}

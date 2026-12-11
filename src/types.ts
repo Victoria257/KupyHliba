@@ -251,6 +251,78 @@ export function saveStoredCategories(categories: CategoryMeta[]): void {
   }
 }
 
+export function getCategoryDotClass(cat?: CategoryMeta): string {
+  const bg = cat?.headerBgClass || '';
+  if (bg.includes('sky')) return 'bg-sky-500';
+  if (bg.includes('rose')) return 'bg-rose-500';
+  if (bg.includes('emerald')) return 'bg-emerald-500';
+  if (bg.includes('teal')) return 'bg-teal-500';
+  if (bg.includes('violet')) return 'bg-violet-500';
+  if (bg.includes('orange')) return 'bg-orange-500';
+  if (bg.includes('indigo')) return 'bg-indigo-500';
+  return 'bg-amber-500';
+}
+
+export function getCategoryHexColor(cat?: CategoryMeta): string {
+  const bg = cat?.headerBgClass || '';
+  if (bg.includes('sky')) return '#0EA5E9';
+  if (bg.includes('rose')) return '#F43F5E';
+  if (bg.includes('emerald')) return '#10B981';
+  if (bg.includes('teal')) return '#14B8A6';
+  if (bg.includes('violet')) return '#8B5CF6';
+  if (bg.includes('orange')) return '#F97316';
+  if (bg.includes('indigo')) return '#6366F1';
+  return '#F59E0B';
+}
+
+export interface WidgetSettings {
+  opacity: number; // 0 to 100 (0 = fully transparent, 100 = solid background)
+  fontSizeSp: number; // 11 to 24
+  theme: 'light' | 'dark';
+  pinnedListId: string; // 'ACTIVE' (follow currently opened list) or specific list id or 'ALL'
+}
+
+const WIDGET_SETTINGS_STORAGE_KEY = 'kupykhliba_widget_settings_v1';
+
+export const DEFAULT_WIDGET_SETTINGS: WidgetSettings = {
+  opacity: 85,
+  fontSizeSp: 15,
+  theme: 'light',
+  pinnedListId: 'ACTIVE',
+};
+
+export function loadWidgetSettings(): WidgetSettings {
+  try {
+    const raw = localStorage.getItem(WIDGET_SETTINGS_STORAGE_KEY);
+    if (!raw) return DEFAULT_WIDGET_SETTINGS;
+    const parsed = JSON.parse(raw) as Partial<WidgetSettings>;
+    const opacity =
+      typeof parsed.opacity === 'number'
+        ? Math.min(100, Math.max(0, Math.round(parsed.opacity)))
+        : DEFAULT_WIDGET_SETTINGS.opacity;
+    const fontSizeSp =
+      typeof parsed.fontSizeSp === 'number'
+        ? Math.min(24, Math.max(11, Math.round(parsed.fontSizeSp)))
+        : DEFAULT_WIDGET_SETTINGS.fontSizeSp;
+    const theme = parsed.theme === 'dark' ? 'dark' : 'light';
+    const pinnedListId =
+      typeof parsed.pinnedListId === 'string' && parsed.pinnedListId
+        ? parsed.pinnedListId
+        : 'ACTIVE';
+    return { opacity, fontSizeSp, theme, pinnedListId };
+  } catch {
+    return DEFAULT_WIDGET_SETTINGS;
+  }
+}
+
+export function saveWidgetSettings(settings: WidgetSettings): void {
+  try {
+    localStorage.setItem(WIDGET_SETTINGS_STORAGE_KEY, JSON.stringify(settings));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export interface ListColorTheme {
   key: ListColorKey;
   label: string;

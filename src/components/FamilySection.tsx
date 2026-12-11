@@ -13,6 +13,11 @@ import {
   Trash2,
   RotateCcw,
   GripVertical,
+  Smartphone,
+  Sun,
+  Moon,
+  AlertTriangle,
+  X,
 } from 'lucide-react';
 import {
   ShoppingList,
@@ -20,7 +25,10 @@ import {
   CategoryMeta,
   CATEGORY_COLOR_PRESETS,
   CATEGORIES,
+  WidgetSettings,
 } from '../types';
+import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
+import { RoundedSelectField } from './RoundedSelectField';
 
 interface FamilySectionProps {
   lists: ShoppingList[];
@@ -28,6 +36,8 @@ interface FamilySectionProps {
   onUpdateCategories: (nextCategories: CategoryMeta[]) => void;
   onJoinListByCode: (code: string) => Promise<{ ok: boolean; message: string }>;
   onOpenListSettings: (list: ShoppingList) => void;
+  widgetSettings: WidgetSettings;
+  onUpdateWidgetSettings: (next: WidgetSettings) => void;
 }
 
 export const FamilySection: React.FC<FamilySectionProps> = ({
@@ -36,6 +46,8 @@ export const FamilySection: React.FC<FamilySectionProps> = ({
   onUpdateCategories,
   onJoinListByCode,
   onOpenListSettings,
+  widgetSettings,
+  onUpdateWidgetSettings,
 }) => {
   // Category management state
   const [newCategoryName, setNewCategoryName] = useState('');
@@ -43,6 +55,11 @@ export const FamilySection: React.FC<FamilySectionProps> = ({
   const [editingCatKey, setEditingCatKey] = useState<string | null>(null);
   const [editingCatName, setEditingCatName] = useState('');
   const [editingCatColorIdx, setEditingCatColorIdx] = useState(0);
+  const [confirmDeleteCat, setConfirmDeleteCat] = useState<CategoryMeta | null>(
+    null
+  );
+
+  useBodyScrollLock(Boolean(confirmDeleteCat));
 
   // Drag-and-drop reorder state (pointer-based for Android touch + desktop)
   const [draggingCatKey, setDraggingCatKey] = useState<string | null>(null);
@@ -414,7 +431,7 @@ export const FamilySection: React.FC<FamilySectionProps> = ({
                       {categories.length > 1 && (
                         <button
                           type="button"
-                          onClick={() => handleDeleteCategory(cat.key)}
+                          onClick={() => setConfirmDeleteCat(cat)}
                           aria-label="Видалити категорію"
                           className="min-w-[36px] min-h-[36px] rounded-xl text-stone-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center justify-center transition-colors"
                         >
@@ -568,6 +585,286 @@ export const FamilySection: React.FC<FamilySectionProps> = ({
           })}
         </div>
       </div>
+
+      {/* SECTION 4: Home Screen Widget Settings */}
+      <div className="bg-white dark:bg-stone-900 rounded-3xl border border-stone-200 dark:border-stone-800 p-4 sm:p-6 space-y-4">
+        <div className="flex items-start gap-2.5">
+          <Smartphone className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
+          <div className="min-w-0">
+            <h3 className="text-base font-bold text-stone-900 dark:text-stone-100">
+              Віджет на робочий стіл
+            </h3>
+            <p className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+              Додайте віджет «КупиХліба» на головний екран телефону. Його можна вільно розтягувати пальцями до будь-якого розміру, налаштовувати прозорість та шрифт.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
+          <div className="space-y-4">
+            {/* Opacity slider */}
+            <div className="p-3.5 rounded-2xl bg-stone-50 dark:bg-stone-800/50 border border-stone-200/80 dark:border-stone-700/70 space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-stone-800 dark:text-stone-200">
+                  Непрозорість фону
+                </span>
+                <span className="font-mono font-bold text-amber-700 dark:text-amber-400">
+                  {widgetSettings.opacity}%
+                </span>
+              </div>
+              <input
+                type="range"
+                min={0}
+                max={100}
+                step={5}
+                value={widgetSettings.opacity}
+                onChange={(e) =>
+                  onUpdateWidgetSettings({
+                    ...widgetSettings,
+                    opacity: Number(e.target.value),
+                  })
+                }
+                className="w-full accent-amber-600 cursor-pointer"
+              />
+              <div className="flex justify-between text-[11px] text-stone-500">
+                <span>Прозорий (0%)</span>
+                <span>Щільний (100%)</span>
+              </div>
+            </div>
+
+            {/* Font size slider */}
+            <div className="p-3.5 rounded-2xl bg-stone-50 dark:bg-stone-800/50 border border-stone-200/80 dark:border-stone-700/70 space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-semibold text-stone-800 dark:text-stone-200">
+                  Розмір шрифту
+                </span>
+                <span className="font-mono font-bold text-amber-700 dark:text-amber-400">
+                  {widgetSettings.fontSizeSp} sp
+                </span>
+              </div>
+              <input
+                type="range"
+                min={11}
+                max={24}
+                step={1}
+                value={widgetSettings.fontSizeSp}
+                onChange={(e) =>
+                  onUpdateWidgetSettings({
+                    ...widgetSettings,
+                    fontSizeSp: Number(e.target.value),
+                  })
+                }
+                className="w-full accent-amber-600 cursor-pointer"
+              />
+              <div className="flex justify-between text-[11px] text-stone-500">
+                <span>Дрібний (11)</span>
+                <span>Великий (24)</span>
+              </div>
+            </div>
+
+            {/* Theme + List to show */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div className="space-y-1.5">
+                <span className="block text-xs font-semibold text-stone-700 dark:text-stone-300">
+                  Тема віджета
+                </span>
+                <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-stone-100 dark:bg-stone-800">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateWidgetSettings({
+                        ...widgetSettings,
+                        theme: 'light',
+                      })
+                    }
+                    className={`h-9 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+                      widgetSettings.theme === 'light'
+                        ? 'bg-white dark:bg-stone-700 text-stone-900 dark:text-stone-100 shadow-xs'
+                        : 'text-stone-600 dark:text-stone-400'
+                    }`}
+                  >
+                    <Sun className="w-3.5 h-3.5" />
+                    <span>Світла</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateWidgetSettings({
+                        ...widgetSettings,
+                        theme: 'dark',
+                      })
+                    }
+                    className={`h-9 rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+                      widgetSettings.theme === 'dark'
+                        ? 'bg-stone-900 text-white shadow-xs'
+                        : 'text-stone-600 dark:text-stone-400'
+                    }`}
+                  >
+                    <Moon className="w-3.5 h-3.5" />
+                    <span>Темна</span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="block text-xs font-semibold text-stone-700 dark:text-stone-300">
+                  Що показувати у віджеті
+                </span>
+                <RoundedSelectField
+                  value={widgetSettings.pinnedListId}
+                  onChange={(val) =>
+                    onUpdateWidgetSettings({
+                      ...widgetSettings,
+                      pinnedListId: val,
+                    })
+                  }
+                  modalTitle="Список для віджета"
+                  options={[
+                    { value: 'ACTIVE', label: 'Поточний відкритий' },
+                    { value: 'ALL', label: 'Загальний список' },
+                    ...lists.map((l) => ({
+                      value: l.id,
+                      label: l.title,
+                      dotClass: LIST_COLORS[l.color]?.dotClass,
+                    })),
+                  ]}
+                  triggerClassName="w-full h-11 px-3 rounded-2xl bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 text-xs font-semibold text-stone-900 dark:text-stone-100"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Live Widget Preview */}
+          <div className="space-y-2">
+            <span className="block text-xs font-semibold text-stone-600 dark:text-stone-400">
+              Попередній перегляд віджета:
+            </span>
+            <div className="rounded-3xl p-4 bg-gradient-to-br from-amber-200/70 via-sky-200/60 to-emerald-200/70 dark:from-stone-800 dark:via-amber-950/50 dark:to-stone-900 border border-stone-200/80 dark:border-stone-700">
+              <div
+                className="rounded-2xl p-3.5 border border-black/10 shadow-sm space-y-2 transition-all"
+                style={{
+                  backgroundColor:
+                    widgetSettings.theme === 'dark'
+                      ? `rgba(28, 25, 23, ${widgetSettings.opacity / 100})`
+                      : `rgba(255, 255, 255, ${widgetSettings.opacity / 100})`,
+                  color:
+                    widgetSettings.theme === 'dark' ? '#F5F5F4' : '#1C1917',
+                }}
+              >
+                <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-current/10">
+                  <span
+                    className="font-bold truncate"
+                    style={{
+                      fontSize: `${Math.min(22, widgetSettings.fontSizeSp + 1)}px`,
+                    }}
+                  >
+                    КупиХліба
+                  </span>
+                  <span className="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-amber-600/20 text-amber-700 dark:text-amber-300">
+                    3
+                  </span>
+                </div>
+                <div className="space-y-1.5">
+                  {[
+                    { name: 'Хліб на заквасці', qty: '1 шт', dot: '#F59E0B' },
+                    { name: 'Масло 82.5%', qty: '2 пач', dot: '#F59E0B' },
+                    { name: 'Губки для посуду', qty: '', dot: '#0EA5E9' },
+                  ].map((sample) => (
+                    <div
+                      key={sample.name}
+                      className="flex items-center justify-between gap-2"
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          className="w-2 h-2 rounded-full shrink-0"
+                          style={{ backgroundColor: sample.dot }}
+                        />
+                        <span
+                          className="font-medium truncate"
+                          style={{ fontSize: `${widgetSettings.fontSizeSp}px` }}
+                        >
+                          {sample.name}
+                        </span>
+                      </div>
+                      {sample.qty && (
+                        <span
+                          className="font-mono opacity-75 shrink-0"
+                          style={{
+                            fontSize: `${Math.max(10, widgetSettings.fontSizeSp - 2)}px`,
+                          }}
+                        >
+                          {sample.qty}
+                        </span>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Category Deletion Confirmation Modal */}
+      {confirmDeleteCat && (
+        <div
+          className="fixed inset-0 z-[70] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overscroll-contain"
+          onClick={() => setConfirmDeleteCat(null)}
+        >
+          <div
+            className="w-full max-w-sm bg-white dark:bg-stone-900 rounded-3xl border border-stone-200 dark:border-stone-800 p-5 sm:p-6 space-y-4 shadow-2xl overscroll-contain"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-11 h-11 rounded-2xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="w-5 h-5" />
+                </div>
+                <h3 className="text-base sm:text-lg font-bold text-stone-900 dark:text-stone-100">
+                  Видалити категорію?
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteCat(null)}
+                aria-label="Закрити"
+                className="min-w-[38px] min-h-[38px] -mr-1.5 -mt-1 rounded-xl flex items-center justify-center text-stone-500 hover:text-stone-900 dark:hover:text-stone-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-sm text-stone-600 dark:text-stone-300 leading-relaxed">
+              Ви впевнені, що хочете видалити категорію{' '}
+              <span className="font-bold text-stone-900 dark:text-stone-100">
+                «{confirmDeleteCat.label}»
+              </span>
+              ? Товари з неї залишаться в списку в розділі «Інше».
+            </p>
+
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteCat(null)}
+                className="h-11 rounded-2xl border border-stone-300 dark:border-stone-700 text-xs sm:text-sm font-semibold text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
+              >
+                Скасувати
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const keyToDelete = confirmDeleteCat.key;
+                  setConfirmDeleteCat(null);
+                  handleDeleteCategory(keyToDelete);
+                }}
+                className="h-11 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold transition-colors"
+              >
+                Так, видалити
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
