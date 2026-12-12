@@ -17,6 +17,18 @@
         <item name="android:navigationBarColor">@android:color/white</item>
     </style>
 
+    <style name="WidgetConfigureTheme" parent="Theme.AppCompat.Light.NoActionBar">
+        <item name="windowActionBar">false</item>
+        <item name="windowNoTitle">true</item>
+        <item name="colorPrimary">#D97706</item>
+        <item name="colorPrimaryDark">#B45309</item>
+        <item name="colorAccent">#D97706</item>
+        <item name="colorControlNormal">#78716C</item>
+        <item name="colorControlActivated">#D97706</item>
+        <item name="android:statusBarColor">#FAFAF9</item>
+        <item name="android:navigationBarColor">#FAFAF9</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
 
     <style name="AppTheme.NoActionBarLaunch" parent="Theme.SplashScreen">
         <item name="android:background">@drawable/splash</item>

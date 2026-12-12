@@ -20,10 +20,13 @@ import android.widget.SeekBar;
 import android.widget.Spinner;
 import android.widget.TextView;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.appcompat.app.AppCompatDelegate;
 import androidx.appcompat.widget.SwitchCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import java.util.ArrayList;
 import java.util.List;
 
@@ -45,10 +48,21 @@ public class ShoppingWidgetConfigureActivity extends AppCompatActivity {
     private TextView fontLabel;
 
     @Override
+    @SuppressWarnings("deprecation")
     protected void onCreate(Bundle savedInstanceState) {
+        getDelegate().setLocalNightMode(AppCompatDelegate.MODE_NIGHT_NO);
         super.onCreate(savedInstanceState);
         setResult(RESULT_CANCELED);
         setContentView(R.layout.widget_configure);
+
+        getWindow().setStatusBarColor(Color.parseColor("#FAFAF9"));
+        getWindow().setNavigationBarColor(Color.parseColor("#FAFAF9"));
+        WindowInsetsControllerCompat insetsController =
+            WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+        if (insetsController != null) {
+            insetsController.setAppearanceLightStatusBars(true);
+            insetsController.setAppearanceLightNavigationBars(true);
+        }
 
         View rootView = ((ViewGroup) findViewById(android.R.id.content)).getChildAt(0);
         if (rootView != null) {
@@ -111,10 +125,10 @@ public class ShoppingWidgetConfigureActivity extends AppCompatActivity {
 
         ArrayAdapter<String> spinnerAdapter = new ArrayAdapter<>(
             this,
-            android.R.layout.simple_spinner_item,
+            R.layout.widget_spinner_item,
             listOptionLabels
         );
-        spinnerAdapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        spinnerAdapter.setDropDownViewResource(R.layout.widget_spinner_dropdown_item);
         listSpinner.setAdapter(spinnerAdapter);
         int selectedIdx = listOptionIds.indexOf(saved.pinnedListId);
         if (selectedIdx >= 0) {

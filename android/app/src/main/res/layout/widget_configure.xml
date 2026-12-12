@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="#FAFAF9"
@@ -117,7 +118,10 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:max="100" />
+            android:max="100"
+            android:progressBackgroundTint="#D6D3D1"
+            android:progressTint="#D97706"
+            android:thumbTint="#D97706" />
 
         <!-- Font size -->
         <LinearLayout
@@ -150,7 +154,10 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="6dp"
-            android:max="13" />
+            android:max="13"
+            android:progressBackgroundTint="#D6D3D1"
+            android:progressTint="#D97706"
+            android:thumbTint="#D97706" />
 
         <!-- Theme -->
         <TextView
@@ -174,24 +181,29 @@
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
+                android:minHeight="44dp"
                 android:text="Світла"
-                android:textColor="#1C1917" />
+                android:textColor="#1C1917"
+                app:buttonTint="@color/widget_radio_tint" />
 
             <RadioButton
                 android:id="@+id/config_theme_dark"
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
+                android:minHeight="44dp"
                 android:text="Темна"
-                android:textColor="#1C1917" />
+                android:textColor="#1C1917"
+                app:buttonTint="@color/widget_radio_tint" />
         </RadioGroup>
 
         <!-- Show completed toggle -->
         <LinearLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
+            android:layout_marginTop="14dp"
             android:gravity="center_vertical"
+            android:minHeight="48dp"
             android:orientation="horizontal">
 
             <TextView
@@ -207,24 +219,43 @@
                 android:id="@+id/config_show_completed_switch"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:checked="true" />
+                android:checked="true"
+                android:minHeight="48dp"
+                app:thumbTint="@color/widget_switch_thumb_tint"
+                app:trackTint="@color/widget_switch_track_tint" />
         </LinearLayout>
 
         <!-- List selector -->
         <TextView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="16dp"
+            android:layout_marginTop="14dp"
             android:text="Який список показувати"
             android:textColor="#1C1917"
             android:textSize="14sp"
             android:textStyle="bold" />
 
-        <Spinner
-            android:id="@+id/config_list_spinner"
+        <FrameLayout
             android:layout_width="match_parent"
             android:layout_height="48dp"
-            android:layout_marginTop="6dp" />
+            android:layout_marginTop="6dp"
+            android:background="@drawable/widget_spinner_bg">
+
+            <Spinner
+                android:id="@+id/config_list_spinner"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@android:color/transparent"
+                android:popupBackground="#FFFFFF" />
+
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:layout_gravity="end|center_vertical"
+                android:layout_marginEnd="12dp"
+                android:importantForAccessibility="no"
+                android:src="@drawable/widget_ic_chevron_down" />
+        </FrameLayout>
 
         <!-- Buttons -->
         <LinearLayout
@@ -239,7 +270,9 @@
                 android:layout_height="48dp"
                 android:layout_marginEnd="8dp"
                 android:layout_weight="1"
-                android:text="Скасувати" />
+                android:backgroundTint="#E7E5E4"
+                android:text="Скасувати"
+                android:textColor="#1C1917" />
 
             <Button
                 android:id="@+id/config_save_btn"

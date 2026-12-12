@@ -22,7 +22,10 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:orientation="vertical"
-        android:padding="12dp">
+        android:paddingStart="12dp"
+        android:paddingTop="10dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="10dp">
 
         <LinearLayout
             android:layout_width="match_parent"
@@ -33,10 +36,11 @@
 
             <ImageView
                 android:id="@+id/widget_app_icon_open"
-                android:layout_width="22dp"
-                android:layout_height="22dp"
-                android:layout_marginEnd="6dp"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:layout_marginEnd="4dp"
                 android:contentDescription="@string/app_name"
+                android:padding="5dp"
                 android:src="@mipmap/ic_launcher" />
 
             <LinearLayout
@@ -46,9 +50,10 @@
                 android:layout_weight="1"
                 android:contentDescription="@string/widget_list_select_desc"
                 android:gravity="center_vertical"
+                android:minHeight="40dp"
                 android:orientation="horizontal"
-                android:paddingTop="2dp"
-                android:paddingBottom="2dp">
+                android:paddingStart="2dp"
+                android:paddingEnd="4dp">
 
                 <TextView
                     android:id="@+id/widget_title"
@@ -64,8 +69,8 @@
 
                 <ImageView
                     android:id="@+id/widget_dropdown_arrow"
-                    android:layout_width="16dp"
-                    android:layout_height="16dp"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
                     android:layout_marginStart="2dp"
                     android:src="@drawable/widget_ic_chevron_down" />
 
@@ -75,35 +80,35 @@
                     android:layout_height="wrap_content"
                     android:layout_marginStart="4dp"
                     android:background="@drawable/widget_badge_bg"
-                    android:paddingStart="7dp"
-                    android:paddingTop="1dp"
-                    android:paddingEnd="7dp"
-                    android:paddingBottom="1dp"
+                    android:paddingStart="8dp"
+                    android:paddingTop="2dp"
+                    android:paddingEnd="8dp"
+                    android:paddingBottom="2dp"
                     android:text="0"
                     android:textColor="#D97706"
-                    android:textSize="11sp"
+                    android:textSize="12sp"
                     android:textStyle="bold" />
             </LinearLayout>
 
             <ImageButton
                 android:id="@+id/widget_add_btn"
-                android:layout_width="28dp"
-                android:layout_height="28dp"
-                android:layout_marginStart="4dp"
-                android:background="@android:color/transparent"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/widget_action_btn_light"
                 android:contentDescription="@string/widget_add_desc"
-                android:padding="4dp"
+                android:padding="8dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/widget_ic_add" />
 
             <ImageButton
                 android:id="@+id/widget_settings_btn"
-                android:layout_width="28dp"
-                android:layout_height="28dp"
-                android:layout_marginStart="2dp"
-                android:background="@android:color/transparent"
+                android:layout_width="40dp"
+                android:layout_height="40dp"
+                android:layout_marginStart="6dp"
+                android:background="@drawable/widget_action_btn_light"
                 android:contentDescription="@string/widget_settings_desc"
-                android:padding="4dp"
+                android:padding="8dp"
                 android:scaleType="fitCenter"
                 android:src="@drawable/widget_ic_settings" />
         </LinearLayout>

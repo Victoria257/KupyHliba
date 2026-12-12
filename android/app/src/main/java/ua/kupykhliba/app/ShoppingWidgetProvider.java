@@ -113,6 +113,22 @@ public class ShoppingWidgetProvider extends AppWidgetProvider {
             R.id.widget_dropdown_arrow,
             dropdownOpen ? R.drawable.widget_ic_chevron_up : R.drawable.widget_ic_chevron_down
         );
+        int chevronTint = dropdownOpen
+            ? Color.parseColor("#F59E0B")
+            : (isDark ? Color.parseColor("#D6D3D1") : Color.parseColor("#57534E"));
+        views.setInt(R.id.widget_dropdown_arrow, "setColorFilter", chevronTint);
+
+        int btnBgRes = isDark
+            ? R.drawable.widget_action_btn_dark
+            : R.drawable.widget_action_btn_light;
+        views.setInt(R.id.widget_add_btn, "setBackgroundResource", btnBgRes);
+        views.setInt(R.id.widget_settings_btn, "setBackgroundResource", btnBgRes);
+        views.setInt(
+            R.id.widget_settings_btn,
+            "setColorFilter",
+            isDark ? Color.parseColor("#D6D3D1") : Color.parseColor("#57534E")
+        );
+
         views.setViewVisibility(
             R.id.widget_dropdown_panel,
             dropdownOpen ? View.VISIBLE : View.GONE
