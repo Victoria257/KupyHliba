@@ -6,6 +6,8 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Color;
 import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -66,6 +68,7 @@ public final class WidgetStorage {
         public final String quantity;
         public final int dotColor;
         public final boolean completed;
+        public final int categoryOrder;
 
         public WidgetItemEntry(
             String id,
@@ -73,7 +76,8 @@ public final class WidgetStorage {
             String name,
             String quantity,
             int dotColor,
-            boolean completed
+            boolean completed,
+            int categoryOrder
         ) {
             this.id = id;
             this.listId = listId;
@@ -81,6 +85,7 @@ public final class WidgetStorage {
             this.quantity = quantity;
             this.dotColor = dotColor;
             this.completed = completed;
+            this.categoryOrder = categoryOrder;
         }
     }
 
@@ -225,6 +230,7 @@ public final class WidgetStorage {
                 String quantity = obj.optString("quantity", "");
                 String colorHex = obj.optString("categoryColor", "#F59E0B");
                 boolean completed = obj.optBoolean("completed", false);
+                int categoryOrder = obj.optInt("categoryOrder", Integer.MAX_VALUE);
                 if (id.isEmpty() || name.isEmpty()) continue;
                 if (!"ALL".equals(effectiveListId) && !effectiveListId.equals(listId)) {
                     continue;
@@ -244,7 +250,8 @@ public final class WidgetStorage {
                     name,
                     quantity,
                     dotColor,
-                    completed
+                    completed,
+                    categoryOrder
                 );
                 if (completed) {
                     completedItems.add(entry);
@@ -254,6 +261,10 @@ public final class WidgetStorage {
             }
         } catch (Exception ignored) {
         }
+        Comparator<WidgetItemEntry> byCategoryOrder =
+            (a, b) -> Integer.compare(a.categoryOrder, b.categoryOrder);
+        Collections.sort(activeItems, byCategoryOrder);
+        Collections.sort(completedItems, byCategoryOrder);
         activeItems.addAll(completedItems);
         return activeItems;
     }

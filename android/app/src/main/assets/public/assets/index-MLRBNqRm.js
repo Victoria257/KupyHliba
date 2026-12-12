@@ -57693,14 +57693,33 @@ function App() {
 	}, [categories, visibleItems]);
 	(0, import_react.useEffect)(() => {
 		if (!Capacitor.isNativePlatform()) return;
-		const catByKey = new Map(renderCategories.map((c) => [c.key, c]));
-		const sortedItemsPayload = [...items].sort((a, b) => Number(a.completed) - Number(b.completed)).slice(0, 250).map((i) => ({
+		const allCategoriesForWidget = [...categories];
+		const knownWidgetCatKeys = new Set(allCategoriesForWidget.map((c) => c.key));
+		for (const it of items) if (!knownWidgetCatKeys.has(it.category)) {
+			knownWidgetCatKeys.add(it.category);
+			allCategoriesForWidget.push({
+				key: it.category,
+				label: "Інше",
+				shortLabel: "Інше",
+				headerBgClass: "bg-indigo-100/90 dark:bg-indigo-950/60 border-indigo-200/90 dark:border-indigo-800/70",
+				headerTextClass: "text-indigo-900 dark:text-indigo-200",
+				keywords: []
+			});
+		}
+		const catByKey = new Map(allCategoriesForWidget.map((c) => [c.key, c]));
+		const catOrderByKey = new Map(allCategoriesForWidget.map((c, idx) => [c.key, idx]));
+		const sortedItemsPayload = [...items].sort((a, b) => {
+			const completedDiff = Number(a.completed) - Number(b.completed);
+			if (completedDiff !== 0) return completedDiff;
+			return (catOrderByKey.get(a.category) ?? allCategoriesForWidget.length) - (catOrderByKey.get(b.category) ?? allCategoriesForWidget.length);
+		}).slice(0, 250).map((i) => ({
 			id: i.id,
 			listId: i.listId,
 			name: i.name,
 			quantity: i.quantity || "",
 			completed: Boolean(i.completed),
-			categoryColor: getCategoryHexColor(catByKey.get(i.category))
+			categoryColor: getCategoryHexColor(catByKey.get(i.category)),
+			categoryOrder: catOrderByKey.get(i.category) ?? allCategoriesForWidget.length
 		}));
 		const listsPayload = lists.map((l) => ({
 			id: l.id,
@@ -57715,7 +57734,7 @@ function App() {
 		items,
 		lists,
 		selectedListId,
-		renderCategories
+		categories
 	]);
 	const itemsRef = (0, import_react.useRef)(items);
 	itemsRef.current = items;

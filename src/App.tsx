@@ -109,6 +109,7 @@ interface WidgetBridgePlugin {
       quantity: string;
       completed: boolean;
       categoryColor: string;
+      categoryOrder?: number;
     }>;
   }): Promise<void>;
   updateWidgetSettings(options: WidgetSettings): Promise<void>;
@@ -1206,9 +1207,40 @@ export default function App() {
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
 
-    const catByKey = new Map(renderCategories.map((c) => [c.key, c]));
+    const allCategoriesForWidget = [...categories];
+    const knownWidgetCatKeys = new Set(
+      allCategoriesForWidget.map((c) => c.key)
+    );
+    for (const it of items) {
+      if (!knownWidgetCatKeys.has(it.category)) {
+        knownWidgetCatKeys.add(it.category);
+        allCategoriesForWidget.push({
+          key: it.category,
+          label: 'Інше',
+          shortLabel: 'Інше',
+          headerBgClass:
+            'bg-indigo-100/90 dark:bg-indigo-950/60 border-indigo-200/90 dark:border-indigo-800/70',
+          headerTextClass: 'text-indigo-900 dark:text-indigo-200',
+          keywords: [],
+        });
+      }
+    }
+
+    const catByKey = new Map(allCategoriesForWidget.map((c) => [c.key, c]));
+    const catOrderByKey = new Map(
+      allCategoriesForWidget.map((c, idx) => [c.key, idx])
+    );
+
     const sortedItemsPayload = [...items]
-      .sort((a, b) => Number(a.completed) - Number(b.completed))
+      .sort((a, b) => {
+        const completedDiff = Number(a.completed) - Number(b.completed);
+        if (completedDiff !== 0) return completedDiff;
+        const orderA =
+          catOrderByKey.get(a.category) ?? allCategoriesForWidget.length;
+        const orderB =
+          catOrderByKey.get(b.category) ?? allCategoriesForWidget.length;
+        return orderA - orderB;
+      })
       .slice(0, 250)
       .map((i) => ({
         id: i.id,
@@ -1217,6 +1249,8 @@ export default function App() {
         quantity: i.quantity || '',
         completed: Boolean(i.completed),
         categoryColor: getCategoryHexColor(catByKey.get(i.category)),
+        categoryOrder:
+          catOrderByKey.get(i.category) ?? allCategoriesForWidget.length,
       }));
 
     const listsPayload = lists.map((l) => ({
@@ -1229,7 +1263,7 @@ export default function App() {
       lists: listsPayload,
       items: sortedItemsPayload,
     }).catch(() => {});
-  }, [items, lists, selectedListId, renderCategories]);
+  }, [items, lists, selectedListId, categories]);
 
   // Reconcile toggles, settings, and quick-add action changed directly from Android home screen widget on app open/resume
   const itemsRef = useRef(items);
