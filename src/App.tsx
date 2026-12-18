@@ -416,8 +416,14 @@ export default function App() {
     'widget' | null
   >(null);
 
+  const clearInitialSettingsSubSection = useCallback(() => {
+    setInitialSettingsSubSection(null);
+    setWidgetSettingsOpenTick(0);
+  }, []);
+
   const openSettingsSection = () => {
     setInitialSettingsSubSection(null);
+    setWidgetSettingsOpenTick(0);
     if (activeSection === 'settings') {
       setSettingsResetTick((t) => t + 1);
     } else {
@@ -3459,7 +3465,7 @@ export default function App() {
             resetSignal={settingsResetTick}
             initialSubSection={initialSettingsSubSection}
             openWidgetSignal={widgetSettingsOpenTick}
-            onClearInitialSubSection={() => setInitialSettingsSubSection(null)}
+            onClearInitialSubSection={clearInitialSettingsSubSection}
           />
         )}
       </main>

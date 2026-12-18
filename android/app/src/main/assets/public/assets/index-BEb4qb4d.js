@@ -56137,16 +56137,24 @@ var FamilySection = ({ lists, categories, onUpdateCategories, onJoinListByCode, 
 	(0, import_react.useEffect)(() => {
 		if (resetSignal > 0) setActiveSubSection(null);
 	}, [resetSignal]);
+	const lastHandledWidgetSignalRef = (0, import_react.useRef)(0);
+	const onClearInitialSubSectionRef = (0, import_react.useRef)(onClearInitialSubSection);
+	onClearInitialSubSectionRef.current = onClearInitialSubSection;
 	(0, import_react.useEffect)(() => {
-		if (openWidgetSignal > 0) {
+		if (openWidgetSignal === 0) {
+			lastHandledWidgetSignalRef.current = 0;
+			return;
+		}
+		if (openWidgetSignal !== lastHandledWidgetSignalRef.current) {
+			lastHandledWidgetSignalRef.current = openWidgetSignal;
 			setActiveSubSection("widget");
-			onClearInitialSubSection?.();
+			onClearInitialSubSectionRef.current?.();
 			window.scrollTo({
 				top: 0,
 				behavior: "smooth"
 			});
 		}
-	}, [openWidgetSignal, onClearInitialSubSection]);
+	}, [openWidgetSignal]);
 	const openSubSection = (sub) => {
 		setActiveSubSection(sub);
 		window.scrollTo({
@@ -56673,7 +56681,7 @@ var FamilySection = ({ lists, categories, onUpdateCategories, onJoinListByCode, 
 						})]
 					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "space-y-2",
+						className: "space-y-2 [overflow-anchor:none]",
 						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 							className: "block text-xs font-semibold text-stone-600 dark:text-stone-400",
 							children: "Зразок віджету:"
@@ -56934,7 +56942,7 @@ var FamilySection = ({ lists, categories, onUpdateCategories, onJoinListByCode, 
 						})]
 					}),
 					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "space-y-4",
+						className: "space-y-4 [overflow-anchor:auto]",
 						children: [
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 								className: "p-3.5 rounded-2xl bg-stone-50 dark:bg-stone-800/50 border border-stone-200/80 dark:border-stone-700/70 space-y-2",
@@ -57363,8 +57371,13 @@ function App() {
 	const [settingsResetTick, setSettingsResetTick] = (0, import_react.useState)(0);
 	const [widgetSettingsOpenTick, setWidgetSettingsOpenTick] = (0, import_react.useState)(0);
 	const [initialSettingsSubSection, setInitialSettingsSubSection] = (0, import_react.useState)(null);
+	const clearInitialSettingsSubSection = (0, import_react.useCallback)(() => {
+		setInitialSettingsSubSection(null);
+		setWidgetSettingsOpenTick(0);
+	}, []);
 	const openSettingsSection = () => {
 		setInitialSettingsSubSection(null);
+		setWidgetSettingsOpenTick(0);
 		if (activeSection === "settings") setSettingsResetTick((t) => t + 1);
 		else setActiveSection("settings");
 	};
@@ -59500,7 +59513,7 @@ function App() {
 						resetSignal: settingsResetTick,
 						initialSubSection: initialSettingsSubSection,
 						openWidgetSignal: widgetSettingsOpenTick,
-						onClearInitialSubSection: () => setInitialSettingsSubSection(null)
+						onClearInitialSubSection: clearInitialSettingsSubSection
 					})
 				]
 			}),

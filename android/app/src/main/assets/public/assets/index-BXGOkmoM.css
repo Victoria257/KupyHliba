@@ -2747,6 +2747,14 @@
     user-select: none;
   }
 
+  .\[overflow-anchor\:auto\] {
+    overflow-anchor: auto;
+  }
+
+  .\[overflow-anchor\:none\] {
+    overflow-anchor: none;
+  }
+
   .ring-inset {
     --tw-ring-inset: inset;
   }

@@ -71,13 +71,22 @@ export const FamilySection: React.FC<FamilySectionProps> = ({
     }
   }, [resetSignal]);
 
+  const lastHandledWidgetSignalRef = useRef(0);
+  const onClearInitialSubSectionRef = useRef(onClearInitialSubSection);
+  onClearInitialSubSectionRef.current = onClearInitialSubSection;
+
   useEffect(() => {
-    if (openWidgetSignal > 0) {
+    if (openWidgetSignal === 0) {
+      lastHandledWidgetSignalRef.current = 0;
+      return;
+    }
+    if (openWidgetSignal !== lastHandledWidgetSignalRef.current) {
+      lastHandledWidgetSignalRef.current = openWidgetSignal;
       setActiveSubSection('widget');
-      onClearInitialSubSection?.();
+      onClearInitialSubSectionRef.current?.();
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
-  }, [openWidgetSignal, onClearInitialSubSection]);
+  }, [openWidgetSignal]);
 
   const openSubSection = (sub: SettingsSubSection) => {
     setActiveSubSection(sub);
@@ -739,7 +748,7 @@ export const FamilySection: React.FC<FamilySectionProps> = ({
               </div>
 
               {/* Live Widget Preview at TOP */}
-              <div className="space-y-2">
+              <div className="space-y-2 [overflow-anchor:none]">
                 <span className="block text-xs font-semibold text-stone-600 dark:text-stone-400">
                   Зразок віджету:
                 </span>
@@ -1100,7 +1109,7 @@ export const FamilySection: React.FC<FamilySectionProps> = ({
               </div>
 
               {/* Widget Settings Controls */}
-              <div className="space-y-4">
+              <div className="space-y-4 [overflow-anchor:auto]">
                 {/* Opacity slider */}
                 <div className="p-3.5 rounded-2xl bg-stone-50 dark:bg-stone-800/50 border border-stone-200/80 dark:border-stone-700/70 space-y-2">
                   <div className="flex items-center justify-between text-xs">
