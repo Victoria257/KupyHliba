@@ -20,6 +20,7 @@ import {
   X,
   ChevronRight,
   ChevronLeft,
+  RefreshCw,
 } from 'lucide-react';
 import {
   ShoppingList,
@@ -926,8 +927,14 @@ export const FamilySection: React.FC<FamilySectionProps> = ({
                               </div>
                             </div>
                           </div>
-                          <span className="text-[10px] opacity-65 shrink-0 tabular-nums">
-                            Оновлено 12:30
+                          <span
+                            className={`w-7 h-7 rounded-xl flex items-center justify-center shrink-0 ${
+                              widgetSettings.theme === 'dark'
+                                ? 'bg-stone-800 text-stone-300'
+                                : 'bg-stone-200/80 text-stone-600'
+                            }`}
+                          >
+                            <Settings className="w-3.5 h-3.5" />
                           </span>
                         </div>
 
@@ -1042,12 +1049,28 @@ export const FamilySection: React.FC<FamilySectionProps> = ({
                               : `rgba(244, 237, 225, ${widgetSettings.opacity / 100})`,
                         }}
                       >
-                        <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-600 text-white text-xs font-bold">
-                          <Plus className="w-3.5 h-3.5" />
-                          <span>Додати товар</span>
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-600 text-white text-xs font-bold">
+                            <Plus className="w-3.5 h-3.5" />
+                            <span>Додати товар</span>
+                          </div>
+                          <span
+                            className={`w-7 h-7 rounded-xl flex items-center justify-center shrink-0 ${
+                              widgetSettings.theme === 'dark'
+                                ? 'bg-stone-800 text-stone-300'
+                                : 'bg-white/80 border border-stone-300/70 text-stone-600'
+                            }`}
+                          >
+                            <RefreshCw className="w-3.5 h-3.5" />
+                          </span>
                         </div>
-                        <div className="text-[11px] font-bold opacity-80">
-                          Усі списки →
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-[11px] font-bold opacity-80">
+                            Усі списки →
+                          </span>
+                          <span className="text-[10px] opacity-65 tabular-nums">
+                            Оновлено 12:30
+                          </span>
                         </div>
                       </div>
                     </div>

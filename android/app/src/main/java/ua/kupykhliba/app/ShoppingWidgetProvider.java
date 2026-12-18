@@ -19,6 +19,7 @@ public class ShoppingWidgetProvider extends AppWidgetProvider {
     public static final String ACTION_TOGGLE_ITEM = "ua.kupykhliba.app.WIDGET_TOGGLE_ITEM";
     public static final String ACTION_TOGGLE_DROPDOWN = "ua.kupykhliba.app.WIDGET_TOGGLE_DROPDOWN";
     public static final String ACTION_SELECT_LIST = "ua.kupykhliba.app.WIDGET_SELECT_LIST";
+    public static final String ACTION_REFRESH = "ua.kupykhliba.app.WIDGET_REFRESH";
     public static final String EXTRA_ITEM_ID = "extra_item_id";
     public static final String EXTRA_LIST_ID = "extra_list_id";
 
@@ -31,6 +32,17 @@ public class ShoppingWidgetProvider extends AppWidgetProvider {
         }
         appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetIds, R.id.widget_list_view);
         appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetIds, R.id.widget_dropdown_list);
+
+        final Context appCtx = context.getApplicationContext();
+        final PendingResult pendingResult = goAsync();
+        SYNC_EXECUTOR.execute(() -> {
+            try {
+                WidgetFirebaseSync.syncAllBlocking(appCtx, true);
+                WidgetStorage.refreshAllWidgets(appCtx);
+            } finally {
+                pendingResult.finish();
+            }
+        });
     }
 
     @Override
@@ -62,12 +74,28 @@ public class ShoppingWidgetProvider extends AppWidgetProvider {
                 final PendingResult pendingResult = goAsync();
                 SYNC_EXECUTOR.execute(() -> {
                     try {
-                        WidgetFirebaseSync.syncPendingTogglesBlocking(appCtx);
+                        WidgetFirebaseSync.syncAllBlocking(appCtx, true);
+                        WidgetStorage.refreshAllWidgets(appCtx);
                     } finally {
                         pendingResult.finish();
                     }
                 });
             }
+        } else if (ACTION_REFRESH.equals(action)) {
+            WidgetStorage.setSyncing(context, true);
+            WidgetStorage.refreshAllWidgets(context);
+
+            final Context appCtx = context.getApplicationContext();
+            final PendingResult pendingResult = goAsync();
+            SYNC_EXECUTOR.execute(() -> {
+                try {
+                    WidgetFirebaseSync.syncAllBlocking(appCtx, true);
+                } finally {
+                    WidgetStorage.setSyncing(appCtx, false);
+                    WidgetStorage.refreshAllWidgets(appCtx);
+                    pendingResult.finish();
+                }
+            });
         } else if (ACTION_TOGGLE_DROPDOWN.equals(action)) {
             boolean nextOpen = !WidgetStorage.isDropdownOpen(context);
             WidgetStorage.setDropdownOpen(context, nextOpen);
@@ -179,10 +207,17 @@ public class ShoppingWidgetProvider extends AppWidgetProvider {
             settings.fontSizeSp
         );
 
-        // Footer link colors
+        // Footer link & refresh button colors
+        int iconTint = isDark ? Color.parseColor("#D6D3D1") : Color.parseColor("#57534E");
         views.setTextColor(R.id.widget_all_lists_label, footerLinkColor);
         views.setInt(R.id.widget_folder_icon, "setColorFilter", footerLinkColor);
         views.setInt(R.id.widget_all_lists_arrow, "setColorFilter", footerLinkColor);
+        views.setInt(
+            R.id.widget_refresh_btn,
+            "setBackgroundResource",
+            isDark ? R.drawable.widget_action_btn_dark : R.drawable.widget_action_btn_light
+        );
+        views.setInt(R.id.widget_refresh_btn, "setColorFilter", iconTint);
 
         views.setViewVisibility(
             R.id.widget_dropdown_panel,
@@ -234,6 +269,17 @@ public class ShoppingWidgetProvider extends AppWidgetProvider {
             immutableFlags
         );
         views.setOnClickPendingIntent(R.id.widget_list_selector_btn, dropdownTogglePending);
+
+        // Refresh two-way sync from/to Firestore when tapping the refresh button
+        Intent refreshIntent = new Intent(context, ShoppingWidgetProvider.class);
+        refreshIntent.setAction(ACTION_REFRESH);
+        PendingIntent refreshPending = PendingIntent.getBroadcast(
+            context,
+            60000 + appWidgetId,
+            refreshIntent,
+            immutableFlags
+        );
+        views.setOnClickPendingIntent(R.id.widget_refresh_btn, refreshPending);
 
         // Open Configure Activity when tapping settings gear icon
         Intent configIntent = new Intent(context, ShoppingWidgetConfigureActivity.class);

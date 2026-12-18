@@ -29,8 +29,10 @@ public final class WidgetStorage {
     private static final String KEY_ACTIVE_LIST_ID = "activeListId";
     private static final String KEY_LISTS_JSON = "listsJson";
     private static final String KEY_ITEMS_JSON = "itemsJson";
+    private static final String KEY_CATEGORIES_JSON = "categoriesJson";
     private static final String KEY_PENDING_TOGGLES_JSON = "pendingTogglesJson";
     private static final String KEY_LAST_SYNCED_AT = "lastSyncedAt";
+    private static final String KEY_SYNCING_NOW = "syncingNow";
 
     private static final String KEY_AUTH_API_KEY = "authApiKey";
     private static final String KEY_AUTH_PROJECT_ID = "authProjectId";
@@ -103,6 +105,16 @@ public final class WidgetStorage {
         }
     }
 
+    public static class CategoryStyle {
+        public final String colorHex;
+        public final int order;
+
+        public CategoryStyle(String colorHex, int order) {
+            this.colorHex = colorHex;
+            this.order = order;
+        }
+    }
+
     public static class ProgressStats {
         public final int completedCount;
         public final int totalCount;
@@ -149,7 +161,10 @@ public final class WidgetStorage {
                 apiKey != null && !apiKey.isEmpty() &&
                 projectId != null && !projectId.isEmpty() &&
                 databaseId != null && !databaseId.isEmpty() &&
-                refreshToken != null && !refreshToken.isEmpty()
+                (
+                    (refreshToken != null && !refreshToken.isEmpty()) ||
+                    (cachedIdToken != null && !cachedIdToken.isEmpty())
+                )
             );
         }
     }
@@ -224,7 +239,9 @@ public final class WidgetStorage {
         String projectId,
         String databaseId,
         String refreshToken,
-        String uid
+        String uid,
+        String idToken,
+        long idTokenExpiresAt
     ) {
         SharedPreferences sp = prefs(context);
         String oldUid = sp.getString(KEY_AUTH_UID, "");
@@ -233,10 +250,19 @@ public final class WidgetStorage {
             .putString(KEY_AUTH_API_KEY, apiKey != null ? apiKey : "")
             .putString(KEY_AUTH_PROJECT_ID, projectId != null ? projectId : "")
             .putString(KEY_AUTH_DATABASE_ID, databaseId != null ? databaseId : "")
-            .putString(KEY_AUTH_REFRESH_TOKEN, refreshToken != null ? refreshToken : "")
             .putString(KEY_AUTH_UID, uid != null ? uid : "");
 
-        if (!oldUid.equals(uid) || !oldRefresh.equals(refreshToken)) {
+        if (refreshToken != null && !refreshToken.isEmpty()) {
+            ed.putString(KEY_AUTH_REFRESH_TOKEN, refreshToken);
+        }
+
+        if (idToken != null && !idToken.isEmpty()) {
+            long effectiveExp = idTokenExpiresAt > 0L
+                ? idTokenExpiresAt
+                : (System.currentTimeMillis() + 50L * 60L * 1000L);
+            ed.putString(KEY_AUTH_ID_TOKEN, idToken)
+              .putLong(KEY_AUTH_ID_TOKEN_EXPIRES_AT, effectiveExp);
+        } else if (!oldUid.equals(uid) || (refreshToken != null && !oldRefresh.equals(refreshToken))) {
             ed.remove(KEY_AUTH_ID_TOKEN).remove(KEY_AUTH_ID_TOKEN_EXPIRES_AT);
         }
         ed.apply();
@@ -265,12 +291,20 @@ public final class WidgetStorage {
         );
     }
 
-    public static void saveCachedIdToken(Context context, String idToken, long expiresAtMs) {
-        prefs(context)
+    public static void saveCachedIdToken(
+        Context context,
+        String idToken,
+        long expiresAtMs,
+        String rotatedRefreshToken
+    ) {
+        SharedPreferences.Editor ed = prefs(context)
             .edit()
             .putString(KEY_AUTH_ID_TOKEN, idToken != null ? idToken : "")
-            .putLong(KEY_AUTH_ID_TOKEN_EXPIRES_AT, expiresAtMs)
-            .apply();
+            .putLong(KEY_AUTH_ID_TOKEN_EXPIRES_AT, expiresAtMs);
+        if (rotatedRefreshToken != null && !rotatedRefreshToken.isEmpty()) {
+            ed.putString(KEY_AUTH_REFRESH_TOKEN, rotatedRefreshToken);
+        }
+        ed.apply();
     }
 
     public static void clearCachedIdToken(Context context) {
@@ -279,6 +313,10 @@ public final class WidgetStorage {
             .remove(KEY_AUTH_ID_TOKEN)
             .remove(KEY_AUTH_ID_TOKEN_EXPIRES_AT)
             .apply();
+    }
+
+    public static void setSyncing(Context context, boolean syncing) {
+        prefs(context).edit().putBoolean(KEY_SYNCING_NOW, syncing).apply();
     }
 
     public static void setPinnedListId(Context context, String pinnedListId) {
@@ -315,48 +353,105 @@ public final class WidgetStorage {
         Context context,
         String activeListId,
         String listsJson,
+        String itemsJson,
+        String categoriesJson
+    ) {
+        SharedPreferences sp = prefs(context);
+        String finalItemsJson = applyPendingOverrides(
+            sp.getString(KEY_PENDING_TOGGLES_JSON, "[]"),
+            itemsJson != null ? itemsJson : "[]",
+            false
+        );
+
+        SharedPreferences.Editor ed = sp.edit()
+            .putString(KEY_ACTIVE_LIST_ID, activeListId != null ? activeListId : "ALL")
+            .putString(KEY_LISTS_JSON, listsJson != null ? listsJson : "[]")
+            .putString(KEY_ITEMS_JSON, finalItemsJson)
+            .putLong(KEY_LAST_SYNCED_AT, System.currentTimeMillis());
+
+        if (categoriesJson != null && !categoriesJson.isEmpty()) {
+            ed.putString(KEY_CATEGORIES_JSON, categoriesJson);
+        }
+        ed.apply();
+    }
+
+    public static synchronized void saveSyncedCloudData(
+        Context context,
+        String listsJson,
         String itemsJson
     ) {
         SharedPreferences sp = prefs(context);
-        String finalItemsJson = itemsJson != null ? itemsJson : "[]";
-
-        // Preserve any unconsumed widget toggles so startup cache does not revert user check-offs
-        String rawPending = sp.getString(KEY_PENDING_TOGGLES_JSON, "[]");
-        try {
-            JSONArray pendingArr = new JSONArray(rawPending);
-            if (pendingArr.length() > 0) {
-                Map<String, Boolean> overrideMap = new HashMap<>();
-                for (int i = 0; i < pendingArr.length(); i++) {
-                    JSONObject tObj = pendingArr.optJSONObject(i);
-                    if (tObj == null) continue;
-                    String id = tObj.optString("id", "");
-                    if (!id.isEmpty() && tObj.has("completed")) {
-                        overrideMap.put(id, tObj.optBoolean("completed", false));
-                    }
-                }
-                if (!overrideMap.isEmpty()) {
-                    JSONArray incoming = new JSONArray(finalItemsJson);
-                    for (int i = 0; i < incoming.length(); i++) {
-                        JSONObject itemObj = incoming.optJSONObject(i);
-                        if (itemObj == null) continue;
-                        String itemId = itemObj.optString("id", "");
-                        Boolean pendingCompleted = overrideMap.get(itemId);
-                        if (pendingCompleted != null) {
-                            itemObj.put("completed", pendingCompleted);
-                        }
-                    }
-                    finalItemsJson = incoming.toString();
-                }
-            }
-        } catch (Exception ignored) {
-        }
+        String finalItemsJson = applyPendingOverrides(
+            sp.getString(KEY_PENDING_TOGGLES_JSON, "[]"),
+            itemsJson != null ? itemsJson : "[]",
+            true
+        );
 
         sp.edit()
-            .putString(KEY_ACTIVE_LIST_ID, activeListId != null ? activeListId : "ALL")
             .putString(KEY_LISTS_JSON, listsJson != null ? listsJson : "[]")
             .putString(KEY_ITEMS_JSON, finalItemsJson)
             .putLong(KEY_LAST_SYNCED_AT, System.currentTimeMillis())
             .apply();
+    }
+
+    private static String applyPendingOverrides(
+        String rawPending,
+        String baseItemsJson,
+        boolean onlyUnsynced
+    ) {
+        try {
+            JSONArray pendingArr = new JSONArray(rawPending);
+            if (pendingArr.length() == 0) {
+                return baseItemsJson;
+            }
+            Map<String, Boolean> overrideMap = new HashMap<>();
+            for (int i = 0; i < pendingArr.length(); i++) {
+                JSONObject tObj = pendingArr.optJSONObject(i);
+                if (tObj == null) continue;
+                if (onlyUnsynced && tObj.optBoolean("syncedToCloud", false)) {
+                    continue;
+                }
+                String id = tObj.optString("id", "");
+                if (!id.isEmpty() && tObj.has("completed")) {
+                    overrideMap.put(id, tObj.optBoolean("completed", false));
+                }
+            }
+            if (overrideMap.isEmpty()) {
+                return baseItemsJson;
+            }
+            JSONArray incoming = new JSONArray(baseItemsJson);
+            for (int i = 0; i < incoming.length(); i++) {
+                JSONObject itemObj = incoming.optJSONObject(i);
+                if (itemObj == null) continue;
+                String itemId = itemObj.optString("id", "");
+                Boolean pendingCompleted = overrideMap.get(itemId);
+                if (pendingCompleted != null) {
+                    itemObj.put("completed", pendingCompleted);
+                }
+            }
+            return incoming.toString();
+        } catch (Exception ignored) {
+            return baseItemsJson;
+        }
+    }
+
+    public static Map<String, CategoryStyle> getCategoryStylesMap(Context context) {
+        Map<String, CategoryStyle> map = new HashMap<>();
+        String raw = prefs(context).getString(KEY_CATEGORIES_JSON, "[]");
+        try {
+            JSONArray arr = new JSONArray(raw);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject obj = arr.optJSONObject(i);
+                if (obj == null) continue;
+                String key = obj.optString("key", "");
+                if (key.isEmpty()) continue;
+                String color = obj.optString("color", "#F59E0B");
+                int order = obj.optInt("order", i);
+                map.put(key, new CategoryStyle(color, order));
+            }
+        } catch (Exception ignored) {
+        }
+        return map;
     }
 
     public static List<WidgetListEntry> getLists(Context context) {
@@ -401,12 +496,18 @@ public final class WidgetStorage {
     }
 
     public static String getFormattedUpdatedLabel(Context context) {
-        long ts = prefs(context).getLong(KEY_LAST_SYNCED_AT, 0L);
-        if (ts <= 0L) {
-            return "Сьогодні";
+        SharedPreferences sp = prefs(context);
+        if (sp.getBoolean(KEY_SYNCING_NOW, false)) {
+            return "Оновлення...";
         }
-        SimpleDateFormat sdf = new SimpleDateFormat("HH:mm", Locale.getDefault());
-        return "Оновлено " + sdf.format(new Date(ts));
+        long ts = sp.getLong(KEY_LAST_SYNCED_AT, 0L);
+        String timeStr = ts > 0L
+            ? new SimpleDateFormat("HH:mm", Locale.getDefault()).format(new Date(ts))
+            : "";
+        if (!getUnsyncedPendingToggles(context).isEmpty()) {
+            return timeStr.isEmpty() ? "Очікує мережі" : ("Не синхр. • " + timeStr);
+        }
+        return timeStr.isEmpty() ? "Сьогодні" : ("Оновлено " + timeStr);
     }
 
     public static List<WidgetItemEntry> getDisplayItems(Context context) {

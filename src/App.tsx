@@ -2,7 +2,7 @@ import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react'
 import { createPortal } from 'react-dom';
 import { Capacitor, registerPlugin } from '@capacitor/core';
 import {
-  onAuthStateChanged,
+  onIdTokenChanged,
   signInWithPopup,
   signInWithCredential,
   GoogleAuthProvider,
@@ -112,12 +112,19 @@ interface WidgetBridgePlugin {
       categoryOrder?: number;
       inSub?: boolean;
     }>;
+    categories?: Array<{
+      key: string;
+      color: string;
+      order: number;
+    }>;
     authConfig?: {
       apiKey: string;
       projectId: string;
       databaseId: string;
       refreshToken: string;
       uid: string;
+      idToken?: string;
+      idTokenExpiresAt?: number;
     } | null;
   }): Promise<void>;
   updateWidgetSettings(options: WidgetSettings): Promise<void>;
@@ -577,6 +584,24 @@ export default function App() {
   const [selectedCategory, setSelectedCategory] = useState<CategoryKey>('food');
   const [targetListForAllView, setTargetListForAllView] = useState<string>('');
   const [justAddedToast, setJustAddedToast] = useState<string | null>(null);
+  const quickNameInputRef = useRef<HTMLInputElement | null>(null);
+  const addModalOpenedAtRef = useRef<number>(0);
+
+  useEffect(() => {
+    if (!addProductOpen) return;
+    addModalOpenedAtRef.current = Date.now();
+    const focusNameInput = () => {
+      quickNameInputRef.current?.focus();
+    };
+    const rafId = window.requestAnimationFrame(focusNameInput);
+    const t1 = window.setTimeout(focusNameInput, 80);
+    const t2 = window.setTimeout(focusNameInput, 180);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, [addProductOpen]);
 
   // Modals state
   const [infoModalItem, setInfoModalItem] = useState<ShoppingItem | null>(null);
@@ -613,11 +638,14 @@ export default function App() {
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, [moreMenuOpen]);
 
-  // Auth listener
+  const [idTokenTick, setIdTokenTick] = useState(0);
+
+  // Auth & ID-token refresh listener (ensures widget always holds an up-to-date token)
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
+    const unsubscribe = onIdTokenChanged(auth, (firebaseUser) => {
       setUser(firebaseUser);
       setAuthReady(true);
+      setIdTokenTick((t) => t + 1);
       if (firebaseUser) {
         setLastSignedInUid(firebaseUser.uid);
         setAuthError(null);
@@ -1017,12 +1045,15 @@ export default function App() {
         setCloudLists(freshLists);
         setCloudListsLoaded(true);
 
-        await Promise.all([
-          ...freshLists.slice(0, 25).map((list) =>
-            getDocsFromServer(
+        const subResults = await Promise.all(
+          freshLists.slice(0, 25).map(async (list) => ({
+            listId: list.id,
+            snap: await getDocsFromServer(
               query(collection(db, 'lists', list.id, 'items'), limit(500))
-            )
-          ),
+            ),
+          }))
+        );
+        const [legacySnap, catalogSnap] = await Promise.all([
           getDocsFromServer(
             query(
               collection(db, 'items'),
@@ -1038,6 +1069,75 @@ export default function App() {
             )
           ),
         ]);
+
+        const nextSubMap: Record<string, ShoppingItem[]> = {};
+        const nextLoadedSub: Record<string, boolean> = {};
+        for (const { listId, snap } of subResults) {
+          nextLoadedSub[listId] = true;
+          nextSubMap[listId] = snap.docs.map((d) => {
+            const data = d.data();
+            return {
+              id: d.id,
+              listId: data.listId || listId,
+              ownerId: data.ownerId,
+              memberIds: data.memberIds || [uid],
+              name: data.name,
+              quantity: data.quantity || '',
+              category: data.category || 'food',
+              completed: Boolean(data.completed),
+              comment: data.comment || '',
+              photoUrl: data.photoUrl || '',
+              priceMode: data.priceMode || 'none',
+              priceExact: Number(data.priceExact) || 0,
+              priceMin: Number(data.priceMin) || 0,
+              priceMax: Number(data.priceMax) || 0,
+            };
+          });
+        }
+        setSubItemsByList((prev) => ({ ...prev, ...nextSubMap }));
+        setLoadedSubListIds((prev) => ({ ...prev, ...nextLoadedSub }));
+
+        setLegacyItems(
+          legacySnap.docs.map((d) => {
+            const data = d.data();
+            return {
+              id: d.id,
+              listId: data.listId,
+              ownerId: data.ownerId,
+              memberIds: data.memberIds || [uid],
+              name: data.name,
+              quantity: data.quantity || '',
+              category: data.category || 'food',
+              completed: Boolean(data.completed),
+              comment: data.comment || '',
+              photoUrl: data.photoUrl || '',
+              priceMode: data.priceMode || 'none',
+              priceExact: Number(data.priceExact) || 0,
+              priceMin: Number(data.priceMin) || 0,
+              priceMax: Number(data.priceMax) || 0,
+            };
+          })
+        );
+        setLegacyItemsLoaded(true);
+
+        setCloudCatalog(
+          catalogSnap.docs.map((d) => {
+            const data = d.data();
+            return {
+              id: d.id,
+              ownerId: data.ownerId,
+              memberIds: data.memberIds || [uid],
+              listType: data.listType,
+              productKeyword: data.productKeyword,
+              brandTitle: data.brandTitle,
+              category: data.category || 'food',
+              note: data.note || '',
+              photoUrl: data.photoUrl || '',
+              priceText: data.priceText || '',
+            };
+          })
+        );
+        setCloudCatalogLoaded(true);
 
         if (manual) {
           showSyncToast(true, 'Список оновлено з хмари');
@@ -1280,21 +1380,61 @@ export default function App() {
       title: l.title,
     }));
 
-    void WidgetBridge.syncWidgetData({
-      activeListId: selectedListId,
-      lists: listsPayload,
-      items: sortedItemsPayload,
-      authConfig:
-        user && user.refreshToken
-          ? {
-              apiKey: firebaseConfig.apiKey,
-              projectId: firebaseConfig.projectId,
-              databaseId: firebaseConfig.firestoreDatabaseId,
-              refreshToken: user.refreshToken,
-              uid: user.uid,
-            }
-          : null,
-    }).catch(() => {});
+    const categoriesPayload = allCategoriesForWidget.map((c, idx) => ({
+      key: c.key,
+      color: getCategoryHexColor(c),
+      order: idx,
+    }));
+
+    let cancelled = false;
+    void (async () => {
+      let authConfig: {
+        apiKey: string;
+        projectId: string;
+        databaseId: string;
+        refreshToken: string;
+        uid: string;
+        idToken?: string;
+        idTokenExpiresAt?: number;
+      } | null = null;
+
+      if (user) {
+        let idToken = '';
+        let idTokenExpiresAt = 0;
+        try {
+          const tokenRes = await user.getIdTokenResult();
+          idToken = tokenRes.token || '';
+          const parsedExp = Date.parse(tokenRes.expirationTime);
+          idTokenExpiresAt = Number.isFinite(parsedExp) ? parsedExp : 0;
+        } catch {
+          // fallback to refreshToken if offline
+        }
+        if (user.refreshToken || idToken) {
+          authConfig = {
+            apiKey: firebaseConfig.apiKey,
+            projectId: firebaseConfig.projectId,
+            databaseId: firebaseConfig.firestoreDatabaseId,
+            refreshToken: user.refreshToken || '',
+            uid: user.uid,
+            idToken,
+            idTokenExpiresAt,
+          };
+        }
+      }
+
+      if (cancelled) return;
+      await WidgetBridge.syncWidgetData({
+        activeListId: selectedListId,
+        lists: listsPayload,
+        items: sortedItemsPayload,
+        categories: categoriesPayload,
+        authConfig,
+      }).catch(() => {});
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, [
     items,
     lists,
@@ -1302,6 +1442,7 @@ export default function App() {
     categories,
     authReady,
     user,
+    idTokenTick,
     subItemsByList,
     legacyItems,
   ]);
@@ -1430,7 +1571,7 @@ export default function App() {
         )
       );
 
-      let pushedUnsynced = false;
+      const writePromises: Promise<void>[] = [];
       for (const [itemId, t] of toggleMap.entries()) {
         if (t.syncedToCloud) continue;
         const matchedItem = itemsRef.current.find((i) => i.id === itemId);
@@ -1445,27 +1586,44 @@ export default function App() {
           legacyItemsRef.current.some((i) => i.id === itemId) ||
           t.inSub === false;
 
-        pushedUnsynced = true;
         if (listId && (inSub || !inLegacy)) {
-          void updateDoc(doc(db, 'lists', listId, 'items', itemId), {
-            completed: t.completed,
-            updatedAt: serverTimestamp(),
-          }).catch(() => {});
+          writePromises.push(
+            updateDoc(doc(db, 'lists', listId, 'items', itemId), {
+              completed: t.completed,
+              updatedAt: serverTimestamp(),
+            }).catch((err) =>
+              reportBackgroundWriteError(
+                err,
+                OperationType.UPDATE,
+                `lists/${listId}/items/${itemId}`
+              )
+            )
+          );
         }
         if (inLegacy) {
-          void updateDoc(doc(db, 'items', itemId), {
-            completed: t.completed,
-            updatedAt: serverTimestamp(),
-          }).catch(() => {});
+          writePromises.push(
+            updateDoc(doc(db, 'items', itemId), {
+              completed: t.completed,
+              updatedAt: serverTimestamp(),
+            }).catch((err) =>
+              reportBackgroundWriteError(
+                err,
+                OperationType.UPDATE,
+                `items/${itemId}`
+              )
+            )
+          );
         }
       }
-      if (!pushedUnsynced) {
+      if (writePromises.length > 0) {
+        await Promise.all(writePromises);
+      } else {
         void syncCloudFromServer(false);
       }
     } catch {
       // ignore bridge errors on non-Android platforms
     }
-  }, [syncCloudFromServer]);
+  }, [syncCloudFromServer, reportBackgroundWriteError]);
 
   useEffect(() => {
     if (!Capacitor.isNativePlatform() || !authReady) return;
@@ -1656,6 +1814,7 @@ export default function App() {
 
     setQuickName('');
     setQuickQuantity('');
+    window.requestAnimationFrame(() => quickNameInputRef.current?.focus());
     setJustAddedToast(`Додано «${cleanName}»`);
     setTimeout(() => setJustAddedToast(null), 2000);
 
@@ -3039,6 +3198,7 @@ export default function App() {
                       }
                       return;
                     }
+                    e.preventDefault();
                     if (lists.length === 0) {
                       setEditingList(null);
                       setListModalOpen(true);
@@ -3579,6 +3739,7 @@ export default function App() {
                     Назва продукту *
                   </label>
                   <input
+                    ref={quickNameInputRef}
                     type="text"
                     autoFocus
                     value={quickName}
@@ -3596,6 +3757,12 @@ export default function App() {
                     type="text"
                     value={quickQuantity}
                     onChange={(e) => setQuickQuantity(e.target.value)}
+                    onFocus={(e) => {
+                      if (Date.now() - addModalOpenedAtRef.current < 350) {
+                        e.preventDefault();
+                        quickNameInputRef.current?.focus();
+                      }
+                    }}
                     placeholder="2 шт, 500 г"
                     className="w-full min-w-0 h-11 sm:h-12 px-3 rounded-2xl bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 text-sm text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
                   />

@@ -10,44 +10,280 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.Map;
+import java.util.Set;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
 public final class WidgetFirebaseSync {
-    private static final ExecutorService EXECUTOR = Executors.newSingleThreadExecutor();
 
     private WidgetFirebaseSync() {}
 
-    public static void syncPendingTogglesAsync(Context context) {
-        final Context appCtx = context.getApplicationContext();
-        EXECUTOR.execute(() -> syncPendingTogglesBlocking(appCtx));
-    }
-
-    public static void syncPendingTogglesBlocking(Context context) {
+    public static void syncAllBlocking(Context context, boolean alsoPull) {
         WidgetStorage.AuthConfig auth = WidgetStorage.getAuthConfig(context);
         if (!auth.isValid()) {
             return;
         }
 
-        List<WidgetStorage.PendingToggle> pending = WidgetStorage.getUnsyncedPendingToggles(context);
+        pushPendingTogglesBlocking(context, auth);
+        if (alsoPull && auth.uid != null && !auth.uid.isEmpty()) {
+            pullCloudDataBlocking(context, WidgetStorage.getAuthConfig(context));
+        }
+    }
+
+    public static boolean pushPendingTogglesBlocking(
+        Context context,
+        WidgetStorage.AuthConfig auth
+    ) {
+        List<WidgetStorage.PendingToggle> pending =
+            WidgetStorage.getUnsyncedPendingToggles(context);
         if (pending.isEmpty()) {
-            return;
+            return true;
         }
 
         String idToken = getValidIdToken(context, auth, false);
         if (idToken == null || idToken.isEmpty()) {
-            return;
+            return false;
         }
 
+        boolean allSynced = true;
         for (WidgetStorage.PendingToggle toggle : pending) {
             boolean ok = commitToggleWithRetry(context, auth, idToken, toggle);
             if (ok) {
                 WidgetStorage.markToggleSyncedToCloud(context, toggle.id, toggle.updatedAt);
+            } else {
+                allSynced = false;
             }
         }
+        return allSynced;
+    }
+
+    public static boolean pullCloudDataBlocking(
+        Context context,
+        WidgetStorage.AuthConfig auth
+    ) {
+        if (!auth.isValid() || auth.uid == null || auth.uid.isEmpty()) {
+            return false;
+        }
+
+        String idToken = getValidIdToken(context, auth, false);
+        if (idToken == null || idToken.isEmpty()) {
+            return false;
+        }
+
+        try {
+            // 1. Fetch user's accessible lists
+            JSONObject listsQuery = buildArrayContainsQuery("lists", "memberIds", auth.uid, 50);
+            HttpResult listsRes = runQueryWithAuthRetry(context, auth, idToken, listsQuery);
+            if (listsRes.statusCode < 200 || listsRes.statusCode >= 300) {
+                return false;
+            }
+            if (listsRes.usedToken != null && !listsRes.usedToken.isEmpty()) {
+                idToken = listsRes.usedToken;
+            }
+
+            JSONArray listsJson = new JSONArray();
+            List<String> listIds = new ArrayList<>();
+            Set<String> validListIdSet = new HashSet<>();
+
+            JSONArray rawListsArr = new JSONArray(listsRes.body);
+            for (int i = 0; i < rawListsArr.length(); i++) {
+                JSONObject row = rawListsArr.optJSONObject(i);
+                if (row == null) continue;
+                JSONObject doc = row.optJSONObject("document");
+                if (doc == null) continue;
+                String id = extractDocId(doc.optString("name", ""));
+                JSONObject fields = doc.optJSONObject("fields");
+                if (id.isEmpty() || fields == null) continue;
+                String title = getStringField(fields, "title", "Список");
+
+                JSONObject listEntry = new JSONObject();
+                listEntry.put("id", id);
+                listEntry.put("title", title);
+                listsJson.put(listEntry);
+                listIds.add(id);
+                validListIdSet.add(id);
+            }
+
+            Map<String, WidgetStorage.CategoryStyle> catMap =
+                WidgetStorage.getCategoryStylesMap(context);
+            Map<String, JSONObject> mergedItems = new LinkedHashMap<>();
+
+            // 2. Fetch /lists/{listId}/items for every list
+            int maxLists = Math.min(25, listIds.size());
+            for (int i = 0; i < maxLists; i++) {
+                String listId = listIds.get(i);
+                String endpoint =
+                    "https://firestore.googleapis.com/v1/projects/" + Uri.encode(auth.projectId) +
+                    "/databases/" + Uri.encode(auth.databaseId) +
+                    "/documents/lists/" + Uri.encode(listId) +
+                    "/items?pageSize=300";
+
+                HttpResult subRes = executeGetWithAuthRetry(context, auth, idToken, endpoint);
+                if (subRes.usedToken != null && !subRes.usedToken.isEmpty()) {
+                    idToken = subRes.usedToken;
+                }
+                if (subRes.statusCode >= 200 && subRes.statusCode < 300 && !subRes.body.isEmpty()) {
+                    JSONObject subJson = new JSONObject(subRes.body);
+                    JSONArray docsArr = subJson.optJSONArray("documents");
+                    if (docsArr != null) {
+                        for (int j = 0; j < docsArr.length(); j++) {
+                            JSONObject doc = docsArr.optJSONObject(j);
+                            JSONObject itemObj = parseItemDocument(doc, listId, true, catMap);
+                            if (itemObj != null) {
+                                mergedItems.put(itemObj.getString("id"), itemObj);
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3. Fetch legacy top-level /items for backward compatibility
+            JSONObject legacyQuery = buildArrayContainsQuery("items", "memberIds", auth.uid, 200);
+            HttpResult legacyRes = runQueryWithAuthRetry(context, auth, idToken, legacyQuery);
+            if (legacyRes.statusCode >= 200 && legacyRes.statusCode < 300 && !legacyRes.body.isEmpty()) {
+                JSONArray rawLegacyArr = new JSONArray(legacyRes.body);
+                for (int i = 0; i < rawLegacyArr.length(); i++) {
+                    JSONObject row = rawLegacyArr.optJSONObject(i);
+                    if (row == null) continue;
+                    JSONObject doc = row.optJSONObject("document");
+                    if (doc == null) continue;
+                    JSONObject itemObj = parseItemDocument(doc, "", false, catMap);
+                    if (itemObj != null) {
+                        String id = itemObj.getString("id");
+                        String listId = itemObj.getString("listId");
+                        if (validListIdSet.contains(listId) && !mergedItems.containsKey(id)) {
+                            mergedItems.put(id, itemObj);
+                        }
+                    }
+                }
+            }
+
+            // 4. Sort active items first, then by category order (matching App.tsx)
+            List<JSONObject> itemList = new ArrayList<>(mergedItems.values());
+            Collections.sort(itemList, new Comparator<JSONObject>() {
+                @Override
+                public int compare(JSONObject a, JSONObject b) {
+                    int compA = a.optBoolean("completed", false) ? 1 : 0;
+                    int compB = b.optBoolean("completed", false) ? 1 : 0;
+                    if (compA != compB) {
+                        return Integer.compare(compA, compB);
+                    }
+                    return Integer.compare(
+                        a.optInt("categoryOrder", Integer.MAX_VALUE),
+                        b.optInt("categoryOrder", Integer.MAX_VALUE)
+                    );
+                }
+            });
+
+            JSONArray finalItemsJson = new JSONArray();
+            int limit = Math.min(250, itemList.size());
+            for (int i = 0; i < limit; i++) {
+                finalItemsJson.put(itemList.get(i));
+            }
+
+            WidgetStorage.saveSyncedCloudData(
+                context,
+                listsJson.toString(),
+                finalItemsJson.toString()
+            );
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static JSONObject parseItemDocument(
+        JSONObject doc,
+        String fallbackListId,
+        boolean inSub,
+        Map<String, WidgetStorage.CategoryStyle> catMap
+    ) {
+        if (doc == null) return null;
+        String id = extractDocId(doc.optString("name", ""));
+        JSONObject fields = doc.optJSONObject("fields");
+        if (id.isEmpty() || fields == null) return null;
+
+        String name = getStringField(fields, "name", "");
+        if (name.isEmpty()) return null;
+
+        String listId = getStringField(fields, "listId", fallbackListId);
+        String quantity = getStringField(fields, "quantity", "");
+        String category = getStringField(fields, "category", "food");
+        boolean completed = getBoolField(fields, "completed", false);
+
+        WidgetStorage.CategoryStyle style = catMap.get(category);
+        String colorHex = style != null ? style.colorHex : "#F59E0B";
+        int order = style != null ? style.order : Integer.MAX_VALUE;
+
+        try {
+            JSONObject item = new JSONObject();
+            item.put("id", id);
+            item.put("listId", listId);
+            item.put("name", name);
+            item.put("quantity", quantity);
+            item.put("completed", completed);
+            item.put("categoryColor", colorHex);
+            item.put("categoryOrder", order);
+            item.put("inSub", inSub);
+            return item;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    private static JSONObject buildArrayContainsQuery(
+        String collectionId,
+        String fieldPath,
+        String uid,
+        int limit
+    ) throws Exception {
+        JSONObject fieldRef = new JSONObject();
+        fieldRef.put("fieldPath", fieldPath);
+
+        JSONObject valueObj = new JSONObject();
+        valueObj.put("stringValue", uid);
+
+        JSONObject fieldFilter = new JSONObject();
+        fieldFilter.put("field", fieldRef);
+        fieldFilter.put("op", "ARRAY_CONTAINS");
+        fieldFilter.put("value", valueObj);
+
+        JSONObject whereObj = new JSONObject();
+        whereObj.put("fieldFilter", fieldFilter);
+
+        JSONObject fromObj = new JSONObject();
+        fromObj.put("collectionId", collectionId);
+        JSONArray fromArr = new JSONArray();
+        fromArr.put(fromObj);
+
+        JSONObject structuredQuery = new JSONObject();
+        structuredQuery.put("from", fromArr);
+        structuredQuery.put("where", whereObj);
+        structuredQuery.put("limit", limit);
+
+        JSONObject body = new JSONObject();
+        body.put("structuredQuery", structuredQuery);
+        return body;
+    }
+
+    private static HttpResult runQueryWithAuthRetry(
+        Context context,
+        WidgetStorage.AuthConfig auth,
+        String idToken,
+        JSONObject body
+    ) {
+        String endpoint =
+            "https://firestore.googleapis.com/v1/projects/" + Uri.encode(auth.projectId) +
+            "/databases/" + Uri.encode(auth.databaseId) +
+            "/documents:runQuery";
+        return executePostWithAuthRetry(context, auth, idToken, endpoint, body.toString());
     }
 
     private static boolean commitToggleWithRetry(
@@ -56,39 +292,38 @@ public final class WidgetFirebaseSync {
         String idToken,
         WidgetStorage.PendingToggle toggle
     ) {
-        int code = commitToggleOnce(auth, idToken, toggle, toggle.inSub);
-        if (code == 401) {
+        HttpResult res = commitToggleOnce(auth, idToken, toggle, toggle.inSub);
+        if (res.statusCode == 401) {
             WidgetStorage.clearCachedIdToken(context);
             String refreshedToken = getValidIdToken(context, WidgetStorage.getAuthConfig(context), true);
             if (refreshedToken != null && !refreshedToken.isEmpty()) {
                 idToken = refreshedToken;
-                code = commitToggleOnce(auth, idToken, toggle, toggle.inSub);
+                res = commitToggleOnce(auth, idToken, toggle, toggle.inSub);
             }
         }
 
-        if (code >= 200 && code < 300) {
+        if (res.statusCode >= 200 && res.statusCode < 300) {
             return true;
         }
 
-        // If subcollection path was not found (legacy item fallback), try top-level items/{id}
-        if ((code == 400 || code == 404) && toggle.inSub) {
-            int fallbackCode = commitToggleOnce(auth, idToken, toggle, false);
-            return fallbackCode >= 200 && fallbackCode < 300;
+        // Try fallback between subcollection and top-level /items/{id}
+        if (res.statusCode == 400 || res.statusCode == 404 || res.statusCode == 403) {
+            HttpResult fallback = commitToggleOnce(auth, idToken, toggle, !toggle.inSub);
+            return fallback.statusCode >= 200 && fallback.statusCode < 300;
         }
         return false;
     }
 
-    private static int commitToggleOnce(
+    private static HttpResult commitToggleOnce(
         WidgetStorage.AuthConfig auth,
         String idToken,
         WidgetStorage.PendingToggle toggle,
         boolean useSubcollection
     ) {
         if (useSubcollection && (toggle.listId == null || toggle.listId.isEmpty())) {
-            return 400;
+            return new HttpResult(400, "", idToken);
         }
 
-        HttpURLConnection conn = null;
         try {
             String docPath;
             if (useSubcollection) {
@@ -145,23 +380,78 @@ public final class WidgetFirebaseSync {
             JSONObject body = new JSONObject();
             body.put("writes", writes);
 
+            return executeHttp("POST", endpoint, idToken, body.toString());
+        } catch (Exception e) {
+            return new HttpResult(-1, "", idToken);
+        }
+    }
+
+    private static HttpResult executePostWithAuthRetry(
+        Context context,
+        WidgetStorage.AuthConfig auth,
+        String idToken,
+        String endpoint,
+        String body
+    ) {
+        HttpResult res = executeHttp("POST", endpoint, idToken, body);
+        if (res.statusCode == 401) {
+            WidgetStorage.clearCachedIdToken(context);
+            String refreshed = getValidIdToken(context, WidgetStorage.getAuthConfig(context), true);
+            if (refreshed != null && !refreshed.isEmpty()) {
+                return executeHttp("POST", endpoint, refreshed, body);
+            }
+        }
+        return res;
+    }
+
+    private static HttpResult executeGetWithAuthRetry(
+        Context context,
+        WidgetStorage.AuthConfig auth,
+        String idToken,
+        String endpoint
+    ) {
+        HttpResult res = executeHttp("GET", endpoint, idToken, null);
+        if (res.statusCode == 401) {
+            WidgetStorage.clearCachedIdToken(context);
+            String refreshed = getValidIdToken(context, WidgetStorage.getAuthConfig(context), true);
+            if (refreshed != null && !refreshed.isEmpty()) {
+                return executeHttp("GET", endpoint, refreshed, null);
+            }
+        }
+        return res;
+    }
+
+    private static HttpResult executeHttp(
+        String method,
+        String endpoint,
+        String idToken,
+        String jsonBody
+    ) {
+        HttpURLConnection conn = null;
+        try {
             URL url = new URL(endpoint);
             conn = (HttpURLConnection) url.openConnection();
-            conn.setRequestMethod("POST");
+            conn.setRequestMethod(method);
             conn.setConnectTimeout(10000);
             conn.setReadTimeout(10000);
-            conn.setDoOutput(true);
             conn.setRequestProperty("Authorization", "Bearer " + idToken);
-            conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
 
-            byte[] bytes = body.toString().getBytes(StandardCharsets.UTF_8);
-            try (OutputStream os = conn.getOutputStream()) {
-                os.write(bytes);
+            if (jsonBody != null) {
+                conn.setDoOutput(true);
+                conn.setRequestProperty("Content-Type", "application/json; charset=UTF-8");
+                byte[] bytes = jsonBody.getBytes(StandardCharsets.UTF_8);
+                try (OutputStream os = conn.getOutputStream()) {
+                    os.write(bytes);
+                }
             }
 
-            return conn.getResponseCode();
+            int code = conn.getResponseCode();
+            String respBody = (code >= 200 && code < 300)
+                ? readAll(conn.getInputStream())
+                : "";
+            return new HttpResult(code, respBody, idToken);
         } catch (Exception e) {
-            return -1;
+            return new HttpResult(-1, "", idToken);
         } finally {
             if (conn != null) {
                 conn.disconnect();
@@ -182,6 +472,10 @@ public final class WidgetFirebaseSync {
             auth.cachedIdTokenExpiresAt > now + 60000L
         ) {
             return auth.cachedIdToken;
+        }
+
+        if (auth.refreshToken == null || auth.refreshToken.isEmpty()) {
+            return (!forceRefresh && auth.cachedIdToken != null) ? auth.cachedIdToken : null;
         }
 
         HttpURLConnection conn = null;
@@ -214,12 +508,18 @@ public final class WidgetFirebaseSync {
             String respText = readAll(conn.getInputStream());
             JSONObject json = new JSONObject(respText);
             String idToken = json.optString("id_token", "");
+            String nextRefresh = json.optString("refresh_token", "");
             long expiresInSec = json.optLong("expires_in", 3600L);
             if (idToken.isEmpty()) {
                 return null;
             }
 
-            WidgetStorage.saveCachedIdToken(context, idToken, now + (expiresInSec * 1000L));
+            WidgetStorage.saveCachedIdToken(
+                context,
+                idToken,
+                now + (expiresInSec * 1000L),
+                nextRefresh
+            );
             return idToken;
         } catch (Exception e) {
             return null;
@@ -228,6 +528,24 @@ public final class WidgetFirebaseSync {
                 conn.disconnect();
             }
         }
+    }
+
+    private static String extractDocId(String fullName) {
+        if (fullName == null || fullName.isEmpty()) return "";
+        int idx = fullName.lastIndexOf('/');
+        return idx >= 0 ? fullName.substring(idx + 1) : fullName;
+    }
+
+    private static String getStringField(JSONObject fields, String key, String fallback) {
+        JSONObject f = fields.optJSONObject(key);
+        if (f == null) return fallback;
+        return f.optString("stringValue", fallback);
+    }
+
+    private static boolean getBoolField(JSONObject fields, String key, boolean fallback) {
+        JSONObject f = fields.optJSONObject(key);
+        if (f == null) return fallback;
+        return f.optBoolean("booleanValue", fallback);
     }
 
     private static String readAll(InputStream is) {
@@ -241,6 +559,18 @@ public final class WidgetFirebaseSync {
             return sb.toString();
         } catch (Exception e) {
             return "";
+        }
+    }
+
+    private static class HttpResult {
+        final int statusCode;
+        final String body;
+        final String usedToken;
+
+        HttpResult(int statusCode, String body, String usedToken) {
+            this.statusCode = statusCode;
+            this.body = body;
+            this.usedToken = usedToken;
         }
     }
 }

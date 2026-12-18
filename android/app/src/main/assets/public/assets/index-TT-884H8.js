@@ -18812,24 +18812,6 @@ function beforeAuthStateChanged(auth, callback, onAbort) {
 	return getModularInstance(auth).beforeAuthStateChanged(callback, onAbort);
 }
 /**
-* Adds an observer for changes to the user's sign-in state.
-*
-* @remarks
-* To keep the old behavior, see {@link onIdTokenChanged}.
-*
-* @param auth - The {@link Auth} instance.
-* @param nextOrObserver - callback triggered on change.
-* @param error - Deprecated. This callback is never triggered. Errors
-* on signing in/out can be caught in promises returned from
-* sign-in/sign-out functions.
-* @param completed - Deprecated. This callback is never triggered.
-*
-* @public
-*/
-function onAuthStateChanged(auth, nextOrObserver, error, completed) {
-	return getModularInstance(auth).onAuthStateChanged(nextOrObserver, error, completed);
-}
-/**
 * Signs out the current user.
 *
 * @remarks
@@ -56858,8 +56840,8 @@ var FamilySection = ({ lists, categories, onUpdateCategories, onJoinListByCode, 
 													})]
 												})]
 											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-												className: "text-[10px] opacity-65 shrink-0 tabular-nums",
-												children: "Оновлено 12:30"
+												className: `w-7 h-7 rounded-xl flex items-center justify-center shrink-0 ${widgetSettings.theme === "dark" ? "bg-stone-800 text-stone-300" : "bg-stone-200/80 text-stone-600"}`,
+												children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Settings, { className: "w-3.5 h-3.5" })
 											})]
 										}),
 										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -56940,11 +56922,23 @@ var FamilySection = ({ lists, categories, onUpdateCategories, onJoinListByCode, 
 									className: "px-3.5 py-2.5 space-y-1.5 border-t border-current/10",
 									style: { backgroundColor: widgetSettings.theme === "dark" ? `rgba(38, 35, 32, ${widgetSettings.opacity / 100})` : `rgba(244, 237, 225, ${widgetSettings.opacity / 100})` },
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-										className: "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-600 text-white text-xs font-bold",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Plus, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Додати товар" })]
-									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-										className: "text-[11px] font-bold opacity-80",
-										children: "Усі списки →"
+										className: "flex items-center justify-between gap-2",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-600 text-white text-xs font-bold",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Plus, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Додати товар" })]
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: `w-7 h-7 rounded-xl flex items-center justify-center shrink-0 ${widgetSettings.theme === "dark" ? "bg-stone-800 text-stone-300" : "bg-white/80 border border-stone-300/70 text-stone-600"}`,
+											children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(RefreshCw, { className: "w-3.5 h-3.5" })
+										})]
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "flex items-center justify-between gap-2",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "text-[11px] font-bold opacity-80",
+											children: "Усі списки →"
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "text-[10px] opacity-65 tabular-nums",
+											children: "Оновлено 12:30"
+										})]
 									})]
 								})]
 							})
@@ -57330,6 +57324,23 @@ function App() {
 	const [selectedCategory, setSelectedCategory] = (0, import_react.useState)("food");
 	const [targetListForAllView, setTargetListForAllView] = (0, import_react.useState)("");
 	const [justAddedToast, setJustAddedToast] = (0, import_react.useState)(null);
+	const quickNameInputRef = (0, import_react.useRef)(null);
+	const addModalOpenedAtRef = (0, import_react.useRef)(0);
+	(0, import_react.useEffect)(() => {
+		if (!addProductOpen) return;
+		addModalOpenedAtRef.current = Date.now();
+		const focusNameInput = () => {
+			quickNameInputRef.current?.focus();
+		};
+		const rafId = window.requestAnimationFrame(focusNameInput);
+		const t1 = window.setTimeout(focusNameInput, 80);
+		const t2 = window.setTimeout(focusNameInput, 180);
+		return () => {
+			window.cancelAnimationFrame(rafId);
+			window.clearTimeout(t1);
+			window.clearTimeout(t2);
+		};
+	}, [addProductOpen]);
 	const [infoModalItem, setInfoModalItem] = (0, import_react.useState)(null);
 	const [editModalItem, setEditModalItem] = (0, import_react.useState)(null);
 	const [shareModalOpen, setShareModalOpen] = (0, import_react.useState)(false);
@@ -57350,10 +57361,12 @@ function App() {
 		if (moreMenuOpen) document.addEventListener("mousedown", handleClickOutside);
 		return () => document.removeEventListener("mousedown", handleClickOutside);
 	}, [moreMenuOpen]);
+	const [idTokenTick, setIdTokenTick] = (0, import_react.useState)(0);
 	(0, import_react.useEffect)(() => {
-		return onAuthStateChanged(auth, (firebaseUser) => {
+		return onIdTokenChanged(auth, (firebaseUser) => {
 			setUser(firebaseUser);
 			setAuthReady(true);
+			setIdTokenTick((t) => t + 1);
 			if (firebaseUser) {
 				setLastSignedInUid(firebaseUser.uid);
 				setAuthError(null);
@@ -57627,11 +57640,79 @@ function App() {
 			});
 			setCloudLists(freshLists);
 			setCloudListsLoaded(true);
-			await Promise.all([
-				...freshLists.slice(0, 25).map((list) => getDocsFromServer(query(collection(db, "lists", list.id, "items"), limit(500)))),
-				getDocsFromServer(query(collection(db, "items"), where("memberIds", "array-contains", uid), limit(200))),
-				getDocsFromServer(query(collection(db, "catalog"), where("memberIds", "array-contains", uid), limit(100)))
-			]);
+			const subResults = await Promise.all(freshLists.slice(0, 25).map(async (list) => ({
+				listId: list.id,
+				snap: await getDocsFromServer(query(collection(db, "lists", list.id, "items"), limit(500)))
+			})));
+			const [legacySnap, catalogSnap] = await Promise.all([getDocsFromServer(query(collection(db, "items"), where("memberIds", "array-contains", uid), limit(200))), getDocsFromServer(query(collection(db, "catalog"), where("memberIds", "array-contains", uid), limit(100)))]);
+			const nextSubMap = {};
+			const nextLoadedSub = {};
+			for (const { listId, snap } of subResults) {
+				nextLoadedSub[listId] = true;
+				nextSubMap[listId] = snap.docs.map((d) => {
+					const data = d.data();
+					return {
+						id: d.id,
+						listId: data.listId || listId,
+						ownerId: data.ownerId,
+						memberIds: data.memberIds || [uid],
+						name: data.name,
+						quantity: data.quantity || "",
+						category: data.category || "food",
+						completed: Boolean(data.completed),
+						comment: data.comment || "",
+						photoUrl: data.photoUrl || "",
+						priceMode: data.priceMode || "none",
+						priceExact: Number(data.priceExact) || 0,
+						priceMin: Number(data.priceMin) || 0,
+						priceMax: Number(data.priceMax) || 0
+					};
+				});
+			}
+			setSubItemsByList((prev) => ({
+				...prev,
+				...nextSubMap
+			}));
+			setLoadedSubListIds((prev) => ({
+				...prev,
+				...nextLoadedSub
+			}));
+			setLegacyItems(legacySnap.docs.map((d) => {
+				const data = d.data();
+				return {
+					id: d.id,
+					listId: data.listId,
+					ownerId: data.ownerId,
+					memberIds: data.memberIds || [uid],
+					name: data.name,
+					quantity: data.quantity || "",
+					category: data.category || "food",
+					completed: Boolean(data.completed),
+					comment: data.comment || "",
+					photoUrl: data.photoUrl || "",
+					priceMode: data.priceMode || "none",
+					priceExact: Number(data.priceExact) || 0,
+					priceMin: Number(data.priceMin) || 0,
+					priceMax: Number(data.priceMax) || 0
+				};
+			}));
+			setLegacyItemsLoaded(true);
+			setCloudCatalog(catalogSnap.docs.map((d) => {
+				const data = d.data();
+				return {
+					id: d.id,
+					ownerId: data.ownerId,
+					memberIds: data.memberIds || [uid],
+					listType: data.listType,
+					productKeyword: data.productKeyword,
+					brandTitle: data.brandTitle,
+					category: data.category || "food",
+					note: data.note || "",
+					photoUrl: data.photoUrl || "",
+					priceText: data.priceText || ""
+				};
+			}));
+			setCloudCatalogLoaded(true);
 			if (manual) showSyncToast(true, "Список оновлено з хмари");
 		} catch (err) {
 			if (manual) {
@@ -57792,18 +57873,45 @@ function App() {
 			id: l.id,
 			title: l.title
 		}));
-		WidgetBridge.syncWidgetData({
-			activeListId: selectedListId,
-			lists: listsPayload,
-			items: sortedItemsPayload,
-			authConfig: user && user.refreshToken ? {
-				apiKey: firebase_applet_config_default.apiKey,
-				projectId: firebase_applet_config_default.projectId,
-				databaseId: firebase_applet_config_default.firestoreDatabaseId,
-				refreshToken: user.refreshToken,
-				uid: user.uid
-			} : null
-		}).catch(() => {});
+		const categoriesPayload = allCategoriesForWidget.map((c, idx) => ({
+			key: c.key,
+			color: getCategoryHexColor(c),
+			order: idx
+		}));
+		let cancelled = false;
+		(async () => {
+			let authConfig = null;
+			if (user) {
+				let idToken = "";
+				let idTokenExpiresAt = 0;
+				try {
+					const tokenRes = await user.getIdTokenResult();
+					idToken = tokenRes.token || "";
+					const parsedExp = Date.parse(tokenRes.expirationTime);
+					idTokenExpiresAt = Number.isFinite(parsedExp) ? parsedExp : 0;
+				} catch {}
+				if (user.refreshToken || idToken) authConfig = {
+					apiKey: firebase_applet_config_default.apiKey,
+					projectId: firebase_applet_config_default.projectId,
+					databaseId: firebase_applet_config_default.firestoreDatabaseId,
+					refreshToken: user.refreshToken || "",
+					uid: user.uid,
+					idToken,
+					idTokenExpiresAt
+				};
+			}
+			if (cancelled) return;
+			await WidgetBridge.syncWidgetData({
+				activeListId: selectedListId,
+				lists: listsPayload,
+				items: sortedItemsPayload,
+				categories: categoriesPayload,
+				authConfig
+			}).catch(() => {});
+		})();
+		return () => {
+			cancelled = true;
+		};
 	}, [
 		items,
 		lists,
@@ -57811,6 +57919,7 @@ function App() {
 		categories,
 		authReady,
 		user,
+		idTokenTick,
 		subItemsByList,
 		legacyItems
 	]);
@@ -57902,25 +58011,25 @@ function App() {
 				...i,
 				completed: toggleMap.get(i.id).completed
 			} : i));
-			let pushedUnsynced = false;
+			const writePromises = [];
 			for (const [itemId, t] of toggleMap.entries()) {
 				if (t.syncedToCloud) continue;
 				const listId = itemsRef.current.find((i) => i.id === itemId)?.listId || t.listId;
 				const inSub = listId && (subItemsByListRef.current[listId] || []).some((i) => i.id === itemId) || t.inSub === true;
 				const inLegacy = legacyItemsRef.current.some((i) => i.id === itemId) || t.inSub === false;
-				pushedUnsynced = true;
-				if (listId && (inSub || !inLegacy)) updateDoc(doc(db, "lists", listId, "items", itemId), {
+				if (listId && (inSub || !inLegacy)) writePromises.push(updateDoc(doc(db, "lists", listId, "items", itemId), {
 					completed: t.completed,
 					updatedAt: serverTimestamp()
-				}).catch(() => {});
-				if (inLegacy) updateDoc(doc(db, "items", itemId), {
+				}).catch((err) => reportBackgroundWriteError(err, OperationType.UPDATE, `lists/${listId}/items/${itemId}`)));
+				if (inLegacy) writePromises.push(updateDoc(doc(db, "items", itemId), {
 					completed: t.completed,
 					updatedAt: serverTimestamp()
-				}).catch(() => {});
+				}).catch((err) => reportBackgroundWriteError(err, OperationType.UPDATE, `items/${itemId}`)));
 			}
-			if (!pushedUnsynced) syncCloudFromServer(false);
+			if (writePromises.length > 0) await Promise.all(writePromises);
+			else syncCloudFromServer(false);
 		} catch {}
-	}, [syncCloudFromServer]);
+	}, [syncCloudFromServer, reportBackgroundWriteError]);
 	(0, import_react.useEffect)(() => {
 		if (!Capacitor.isNativePlatform() || !authReady) return;
 		reconcileFromWidget();
@@ -58046,6 +58155,7 @@ function App() {
 		const cleanQty = quickQuantity.trim().slice(0, 40);
 		setQuickName("");
 		setQuickQuantity("");
+		window.requestAnimationFrame(() => quickNameInputRef.current?.focus());
 		setJustAddedToast(`Додано «${cleanName}»`);
 		setTimeout(() => setJustAddedToast(null), 2e3);
 		if (!user) {
@@ -59057,6 +59167,7 @@ function App() {
 										} catch {}
 										return;
 									}
+									e.preventDefault();
 									if (lists.length === 0) {
 										setEditingList(null);
 										setListModalOpen(true);
@@ -59471,6 +59582,7 @@ function App() {
 											className: "block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1",
 											children: "Назва продукту *"
 										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+											ref: quickNameInputRef,
 											type: "text",
 											autoFocus: true,
 											value: quickName,
@@ -59487,6 +59599,12 @@ function App() {
 											type: "text",
 											value: quickQuantity,
 											onChange: (e) => setQuickQuantity(e.target.value),
+											onFocus: (e) => {
+												if (Date.now() - addModalOpenedAtRef.current < 350) {
+													e.preventDefault();
+													quickNameInputRef.current?.focus();
+												}
+											},
 											placeholder: "2 шт, 500 г",
 											className: "w-full min-w-0 h-11 sm:h-12 px-3 rounded-2xl bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 text-sm text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
 										})]

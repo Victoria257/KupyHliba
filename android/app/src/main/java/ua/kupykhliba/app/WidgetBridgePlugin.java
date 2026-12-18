@@ -22,6 +22,7 @@ public class WidgetBridgePlugin extends Plugin {
         String activeListId = call.getString("activeListId", "ALL");
         JSArray lists = call.getArray("lists", new JSArray());
         JSArray items = call.getArray("items", new JSArray());
+        JSArray categories = call.getArray("categories", new JSArray());
 
         JSObject authConfig = call.getObject("authConfig", null);
         if (authConfig != null) {
@@ -30,14 +31,21 @@ public class WidgetBridgePlugin extends Plugin {
             String databaseId = authConfig.getString("databaseId", "");
             String refreshToken = authConfig.getString("refreshToken", "");
             String uid = authConfig.getString("uid", "");
-            if (refreshToken != null && !refreshToken.isEmpty()) {
+            String idToken = authConfig.getString("idToken", "");
+            long idTokenExpiresAt = 0L;
+            if (authConfig.has("idTokenExpiresAt")) {
+                idTokenExpiresAt = authConfig.optLong("idTokenExpiresAt", 0L);
+            }
+            if ((refreshToken != null && !refreshToken.isEmpty()) || (idToken != null && !idToken.isEmpty())) {
                 WidgetStorage.saveAuthConfig(
                     context,
                     apiKey,
                     projectId,
                     databaseId,
                     refreshToken,
-                    uid
+                    uid,
+                    idToken,
+                    idTokenExpiresAt
                 );
             } else {
                 WidgetStorage.clearAuthConfig(context);
@@ -50,7 +58,8 @@ public class WidgetBridgePlugin extends Plugin {
             context,
             activeListId,
             lists != null ? lists.toString() : "[]",
-            items != null ? items.toString() : "[]"
+            items != null ? items.toString() : "[]",
+            categories != null ? categories.toString() : "[]"
         );
         WidgetStorage.refreshAllWidgets(context);
         call.resolve();

@@ -10,4 +10,5 @@
     <string name="widget_settings_title">Налаштування віджета</string>
     <string name="widget_add_desc">Додати товар</string>
     <string name="widget_list_select_desc">Обрати список</string>
+    <string name="widget_refresh_desc">Оновити список</string>
 </resources>
