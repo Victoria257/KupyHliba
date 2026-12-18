@@ -12,6 +12,8 @@ import android.os.Bundle;
 import android.util.TypedValue;
 import android.view.View;
 import android.widget.RemoteViews;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 public class ShoppingWidgetProvider extends AppWidgetProvider {
     public static final String ACTION_TOGGLE_ITEM = "ua.kupykhliba.app.WIDGET_TOGGLE_ITEM";
@@ -19,6 +21,8 @@ public class ShoppingWidgetProvider extends AppWidgetProvider {
     public static final String ACTION_SELECT_LIST = "ua.kupykhliba.app.WIDGET_SELECT_LIST";
     public static final String EXTRA_ITEM_ID = "extra_item_id";
     public static final String EXTRA_LIST_ID = "extra_list_id";
+
+    private static final ExecutorService SYNC_EXECUTOR = Executors.newSingleThreadExecutor();
 
     @Override
     public void onUpdate(Context context, AppWidgetManager appWidgetManager, int[] appWidgetIds) {
@@ -53,6 +57,16 @@ public class ShoppingWidgetProvider extends AppWidgetProvider {
             if (itemId != null && !itemId.isEmpty()) {
                 WidgetStorage.toggleItemCompletedFromWidget(context, itemId);
                 WidgetStorage.refreshAllWidgets(context);
+
+                final Context appCtx = context.getApplicationContext();
+                final PendingResult pendingResult = goAsync();
+                SYNC_EXECUTOR.execute(() -> {
+                    try {
+                        WidgetFirebaseSync.syncPendingTogglesBlocking(appCtx);
+                    } finally {
+                        pendingResult.finish();
+                    }
+                });
             }
         } else if (ACTION_TOGGLE_DROPDOWN.equals(action)) {
             boolean nextOpen = !WidgetStorage.isDropdownOpen(context);
@@ -74,60 +88,101 @@ public class ShoppingWidgetProvider extends AppWidgetProvider {
         int appWidgetId
     ) {
         WidgetStorage.WidgetSettings settings = WidgetStorage.getSettings(context);
-        int activeCount = WidgetStorage.getActiveCount(context);
-        String title = WidgetStorage.getDisplayTitle(context);
+        WidgetStorage.ProgressStats stats = WidgetStorage.getProgressStats(context);
+        String listTitle = WidgetStorage.getDisplayTitle(context);
+        String updatedLabel = WidgetStorage.getFormattedUpdatedLabel(context);
         boolean dropdownOpen = WidgetStorage.isDropdownOpen(context);
 
         RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.shopping_widget);
 
         boolean isDark = "dark".equals(settings.theme);
         int bgRes = isDark ? R.drawable.widget_bg_dark : R.drawable.widget_bg_light;
+        int footerBgRes = isDark
+            ? R.drawable.widget_footer_bg_dark
+            : R.drawable.widget_footer_bg_light;
         int alpha255 = Math.round((settings.opacity / 100f) * 255f);
 
         views.setImageViewResource(R.id.widget_bg_image, bgRes);
         views.setInt(R.id.widget_bg_image, "setImageAlpha", alpha255);
 
+        views.setImageViewResource(R.id.widget_footer_bg, footerBgRes);
+        views.setInt(R.id.widget_footer_bg, "setImageAlpha", alpha255);
+
         int borderAlpha = settings.opacity == 0 ? 70 : Math.min(255, alpha255 + 45);
         views.setInt(R.id.widget_border_image, "setImageAlpha", borderAlpha);
 
-        int titleColor = isDark ? Color.parseColor("#F5F5F4") : Color.parseColor("#1C1917");
-        int emptyColor = isDark ? Color.parseColor("#D6D3D1") : Color.parseColor("#78716C");
+        int primaryText = isDark ? Color.parseColor("#F5F5F4") : Color.parseColor("#1C1917");
+        int secondaryText = isDark ? Color.parseColor("#A8A29E") : Color.parseColor("#78716C");
+        int footerLinkColor = isDark ? Color.parseColor("#E7E5E4") : Color.parseColor("#44403C");
 
-        views.setTextViewText(R.id.widget_title, title);
-        views.setTextColor(R.id.widget_title, titleColor);
+        views.setTextColor(R.id.widget_brand_title, primaryText);
         views.setTextViewTextSize(
-            R.id.widget_title,
+            R.id.widget_brand_title,
             TypedValue.COMPLEX_UNIT_SP,
-            Math.min(24f, settings.fontSizeSp + 1f)
+            Math.max(14f, Math.min(20f, settings.fontSizeSp + 1f))
         );
+        views.setTextColor(R.id.widget_subtitle, secondaryText);
 
-        views.setTextViewText(R.id.widget_count_badge, String.valueOf(activeCount));
-        views.setTextColor(R.id.widget_empty_view, emptyColor);
-        views.setTextViewTextSize(
-            R.id.widget_empty_view,
-            TypedValue.COMPLEX_UNIT_SP,
-            settings.fontSizeSp
+        views.setTextViewText(R.id.widget_updated_at, updatedLabel);
+        views.setTextColor(R.id.widget_updated_at, secondaryText);
+
+        views.setInt(
+            R.id.widget_list_selector_btn,
+            "setBackgroundResource",
+            isDark ? R.drawable.widget_pill_bg_dark : R.drawable.widget_pill_bg_light
         );
+        views.setInt(R.id.widget_list_icon, "setColorFilter", secondaryText);
+        views.setTextViewText(R.id.widget_title, listTitle);
+        views.setTextColor(R.id.widget_title, primaryText);
 
         views.setImageViewResource(
             R.id.widget_dropdown_arrow,
             dropdownOpen ? R.drawable.widget_ic_chevron_up : R.drawable.widget_ic_chevron_down
         );
         int chevronTint = dropdownOpen
-            ? Color.parseColor("#F59E0B")
+            ? Color.parseColor("#D97706")
             : (isDark ? Color.parseColor("#D6D3D1") : Color.parseColor("#57534E"));
         views.setInt(R.id.widget_dropdown_arrow, "setColorFilter", chevronTint);
 
-        int btnBgRes = isDark
-            ? R.drawable.widget_action_btn_dark
-            : R.drawable.widget_action_btn_light;
-        views.setInt(R.id.widget_add_btn, "setBackgroundResource", btnBgRes);
-        views.setInt(R.id.widget_settings_btn, "setBackgroundResource", btnBgRes);
+        views.setInt(
+            R.id.widget_settings_btn,
+            "setBackgroundResource",
+            isDark ? R.drawable.widget_action_btn_dark : R.drawable.widget_action_btn_light
+        );
         views.setInt(
             R.id.widget_settings_btn,
             "setColorFilter",
             isDark ? Color.parseColor("#D6D3D1") : Color.parseColor("#57534E")
         );
+
+        // Progress ring & completion counter ("3 з 7 куплено")
+        views.setProgressBar(R.id.widget_progress_ring, 100, stats.percent, false);
+        views.setTextViewText(R.id.widget_progress_pct, stats.percent + "%");
+        views.setTextColor(
+            R.id.widget_progress_pct,
+            isDark ? Color.parseColor("#4ADE80") : Color.parseColor("#15803D")
+        );
+        views.setTextViewText(
+            R.id.widget_progress_label,
+            stats.completedCount + " з " + stats.totalCount + " куплено"
+        );
+        views.setTextColor(R.id.widget_progress_label, primaryText);
+        views.setViewVisibility(
+            R.id.widget_progress_check,
+            stats.completedCount > 0 ? View.VISIBLE : View.GONE
+        );
+
+        views.setTextColor(R.id.widget_empty_view, secondaryText);
+        views.setTextViewTextSize(
+            R.id.widget_empty_view,
+            TypedValue.COMPLEX_UNIT_SP,
+            settings.fontSizeSp
+        );
+
+        // Footer link colors
+        views.setTextColor(R.id.widget_all_lists_label, footerLinkColor);
+        views.setInt(R.id.widget_folder_icon, "setColorFilter", footerLinkColor);
+        views.setInt(R.id.widget_all_lists_arrow, "setColorFilter", footerLinkColor);
 
         views.setViewVisibility(
             R.id.widget_dropdown_panel,
@@ -142,7 +197,7 @@ public class ShoppingWidgetProvider extends AppWidgetProvider {
             PendingIntent.FLAG_UPDATE_CURRENT |
             (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M ? PendingIntent.FLAG_IMMUTABLE : 0);
 
-        // Open MainActivity when tapping app icon or empty state
+        // Open MainActivity when tapping app icon/brand, empty view, or "Усі списки ->"
         Intent launchIntent = new Intent(context, MainActivity.class);
         launchIntent.setAction("ua.kupykhliba.app.WIDGET_OPEN_APP");
         launchIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
@@ -154,8 +209,9 @@ public class ShoppingWidgetProvider extends AppWidgetProvider {
         );
         views.setOnClickPendingIntent(R.id.widget_app_icon_open, openAppPending);
         views.setOnClickPendingIntent(R.id.widget_empty_view, openAppPending);
+        views.setOnClickPendingIntent(R.id.widget_all_lists_btn, openAppPending);
 
-        // Open MainActivity directly into Add Product modal when tapping "+" button
+        // Open MainActivity directly into Add Product modal when tapping "+ Додати товар"
         Intent addIntent = new Intent(context, MainActivity.class);
         addIntent.setAction("ua.kupykhliba.app.WIDGET_OPEN_ADD");
         addIntent.putExtra("openAddProduct", true);
@@ -168,7 +224,7 @@ public class ShoppingWidgetProvider extends AppWidgetProvider {
         );
         views.setOnClickPendingIntent(R.id.widget_add_btn, openAddPending);
 
-        // Toggle in-widget dropdown when tapping the list title/chevron selector
+        // Toggle in-widget dropdown when tapping the list selector pill
         Intent dropdownToggleIntent = new Intent(context, ShoppingWidgetProvider.class);
         dropdownToggleIntent.setAction(ACTION_TOGGLE_DROPDOWN);
         PendingIntent dropdownTogglePending = PendingIntent.getBroadcast(
@@ -202,7 +258,7 @@ public class ShoppingWidgetProvider extends AppWidgetProvider {
             PendingIntent.FLAG_UPDATE_CURRENT |
             (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? PendingIntent.FLAG_MUTABLE : 0);
 
-        // Click template so tapping an item row toggles completed state directly from the widget
+        // Click template so tapping an item row toggles completed state and pushes to Firestore
         Intent toggleTemplateIntent = new Intent(context, ShoppingWidgetProvider.class);
         toggleTemplateIntent.setAction(ACTION_TOGGLE_ITEM);
         PendingIntent toggleTemplatePending = PendingIntent.getBroadcast(

@@ -889,94 +889,166 @@ export const FamilySection: React.FC<FamilySectionProps> = ({
                   <span className="block text-xs font-semibold text-stone-600 dark:text-stone-400">
                     Попередній перегляд віджета:
                   </span>
-                  <div className="rounded-3xl p-4 bg-gradient-to-br from-amber-200/70 via-sky-200/60 to-emerald-200/70 dark:from-stone-800 dark:via-amber-950/50 dark:to-stone-900 border border-stone-200/80 dark:border-stone-700">
+                  <div className="rounded-3xl p-4 bg-gradient-to-br from-amber-200/70 via-stone-200/60 to-emerald-200/60 dark:from-stone-800 dark:via-amber-950/50 dark:to-stone-900 border border-stone-200/80 dark:border-stone-700">
                     <div
-                      className="rounded-2xl p-3.5 border border-black/10 shadow-sm space-y-2 transition-all"
+                      className="rounded-2xl border border-black/10 shadow-sm overflow-hidden transition-all"
                       style={{
                         backgroundColor:
                           widgetSettings.theme === 'dark'
                             ? `rgba(28, 25, 23, ${widgetSettings.opacity / 100})`
-                            : `rgba(255, 255, 255, ${widgetSettings.opacity / 100})`,
+                            : `rgba(252, 251, 248, ${widgetSettings.opacity / 100})`,
                         color:
                           widgetSettings.theme === 'dark'
                             ? '#F5F5F4'
                             : '#1C1917',
                       }}
                     >
-                      <div className="flex items-center justify-between gap-2 pb-1.5 border-b border-current/10">
-                        <span
-                          className="font-bold truncate"
-                          style={{
-                            fontSize: `${Math.min(22, widgetSettings.fontSizeSp + 1)}px`,
-                          }}
-                        >
-                          КупиХліба ▾
-                        </span>
-                        <span className="text-xs font-mono font-semibold opacity-75 tabular-nums">
-                          {widgetSettings.showCompleted ? '3' : '2'}
-                        </span>
-                      </div>
-                      <div className="space-y-1.5">
-                        {[
-                          {
-                            name: 'Хліб на заквасці',
-                            qty: '1 шт',
-                            dot: '#F59E0B',
-                            done: false,
-                          },
-                          {
-                            name: 'Масло 82.5%',
-                            qty: '2 пач',
-                            dot: '#F59E0B',
-                            done: false,
-                          },
-                          ...(widgetSettings.showCompleted
-                            ? [
-                                {
-                                  name: 'Губки для посуду',
-                                  qty: '',
-                                  dot: '#0EA5E9',
-                                  done: true,
-                                },
-                              ]
-                            : []),
-                        ].map((sample) => (
+                      <div className="p-3.5 space-y-2.5">
+                        {/* Header */}
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <img
+                              src="/pwa-192x192.png"
+                              alt="КупиХліба"
+                              className="w-8 h-8 rounded-lg object-cover shrink-0"
+                            />
+                            <div className="min-w-0">
+                              <div
+                                className="font-bold leading-tight truncate"
+                                style={{
+                                  fontSize: `${Math.min(20, widgetSettings.fontSizeSp + 1)}px`,
+                                }}
+                              >
+                                КупиХліба
+                              </div>
+                              <div className="text-[10px] opacity-65 truncate">
+                                Списки покупок
+                              </div>
+                            </div>
+                          </div>
+                          <span className="text-[10px] opacity-65 shrink-0 tabular-nums">
+                            Оновлено 12:30
+                          </span>
+                        </div>
+
+                        {/* List Selector Pill + Progress */}
+                        <div className="flex items-center justify-between gap-2 pb-2 border-b border-current/10">
                           <div
-                            key={sample.name}
-                            className={`flex items-center justify-between gap-2 rounded-lg px-1.5 py-0.5 ${
-                              sample.done ? 'bg-stone-500/15 opacity-60' : ''
+                            className={`px-2.5 py-1 rounded-xl border text-xs font-bold flex items-center gap-1.5 min-w-0 truncate ${
+                              widgetSettings.theme === 'dark'
+                                ? 'bg-stone-800/90 border-stone-700'
+                                : 'bg-white/95 border-stone-300/80'
                             }`}
                           >
-                            <div className="flex items-center gap-2 min-w-0">
-                              <span
-                                className="w-2 h-2 rounded-full shrink-0"
-                                style={{ backgroundColor: sample.dot }}
-                              />
-                              <span
-                                className={`font-medium truncate ${
-                                  sample.done ? 'line-through' : ''
-                                }`}
-                                style={{
-                                  fontSize: `${widgetSettings.fontSizeSp}px`,
-                                }}
-                              >
-                                {sample.name}
-                              </span>
-                            </div>
-                            {sample.qty && (
-                              <span
-                                className={`font-mono opacity-75 shrink-0 ${
-                                  sample.done ? 'line-through' : ''
-                                }`}
-                                style={{
-                                  fontSize: `${Math.max(10, widgetSettings.fontSizeSp - 2)}px`,
-                                }}
-                              >
-                                {sample.qty}
-                              </span>
-                            )}
+                            <Users className="w-3.5 h-3.5 opacity-70 shrink-0" />
+                            <span className="truncate">Родина</span>
+                            <span className="opacity-60">▾</span>
                           </div>
-                        ))}
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <span className="w-6 h-6 rounded-full border-2 border-emerald-600 text-[9px] font-bold text-emerald-700 dark:text-emerald-400 flex items-center justify-center tabular-nums">
+                              33%
+                            </span>
+                            <span className="text-[11px] font-bold tabular-nums">
+                              1 з 3 куплено
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* Items */}
+                        <div className="space-y-1.5">
+                          {[
+                            {
+                              name: 'Хліб на заквасці',
+                              qty: '1 шт',
+                              dot: '#F59E0B',
+                              done: false,
+                            },
+                            {
+                              name: 'Масло 82.5%',
+                              qty: '2 пач',
+                              dot: '#F59E0B',
+                              done: false,
+                            },
+                            ...(widgetSettings.showCompleted
+                              ? [
+                                  {
+                                    name: 'Губки для посуду',
+                                    qty: '1 уп',
+                                    dot: '#0EA5E9',
+                                    done: true,
+                                  },
+                                ]
+                              : []),
+                          ].map((sample) => (
+                            <div
+                              key={sample.name}
+                              className={`flex items-center justify-between gap-2 rounded-lg px-1.5 py-1 ${
+                                sample.done ? 'bg-stone-500/15 opacity-70' : ''
+                              }`}
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span
+                                  className={`w-4 h-4 rounded-sm flex items-center justify-center shrink-0 ${
+                                    sample.done
+                                      ? 'bg-emerald-600 text-white'
+                                      : 'border border-stone-400/80'
+                                  }`}
+                                >
+                                  {sample.done && <Check className="w-3 h-3" />}
+                                </span>
+                                <span
+                                  className="w-2 h-2 rounded-full shrink-0"
+                                  style={{
+                                    backgroundColor: sample.done
+                                      ? '#A8A29E'
+                                      : sample.dot,
+                                  }}
+                                />
+                                <span
+                                  className={`font-medium truncate ${
+                                    sample.done ? 'line-through' : ''
+                                  }`}
+                                  style={{
+                                    fontSize: `${widgetSettings.fontSizeSp}px`,
+                                  }}
+                                >
+                                  {sample.name}
+                                </span>
+                              </div>
+                              {sample.qty && (
+                                <span
+                                  className={`opacity-75 shrink-0 ${
+                                    sample.done ? 'line-through' : ''
+                                  }`}
+                                  style={{
+                                    fontSize: `${Math.max(10, widgetSettings.fontSizeSp - 2)}px`,
+                                  }}
+                                >
+                                  {sample.qty}
+                                </span>
+                              )}
+                            </div>
+                          ))}
+                        </div>
+                      </div>
+
+                      {/* Footer */}
+                      <div
+                        className="px-3.5 py-2.5 space-y-1.5 border-t border-current/10"
+                        style={{
+                          backgroundColor:
+                            widgetSettings.theme === 'dark'
+                              ? `rgba(38, 35, 32, ${widgetSettings.opacity / 100})`
+                              : `rgba(244, 237, 225, ${widgetSettings.opacity / 100})`,
+                        }}
+                      >
+                        <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-600 text-white text-xs font-bold">
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Додати товар</span>
+                        </div>
+                        <div className="text-[11px] font-bold opacity-80">
+                          Усі списки →
+                        </div>
                       </div>
                     </div>
                   </div>

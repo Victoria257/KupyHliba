@@ -121,7 +121,7 @@ public class ShoppingWidgetService extends RemoteViewsService {
                     row.setTextViewText(R.id.widget_item_qty, entry.quantity);
                     row.setTextColor(
                         R.id.widget_item_qty,
-                        isDark ? Color.parseColor("#FBBF24") : Color.parseColor("#B45309")
+                        isDark ? Color.parseColor("#D6D3D1") : Color.parseColor("#57534E")
                     );
                 }
                 row.setTextViewTextSize(

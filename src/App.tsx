@@ -110,12 +110,27 @@ interface WidgetBridgePlugin {
       completed: boolean;
       categoryColor: string;
       categoryOrder?: number;
+      inSub?: boolean;
     }>;
+    authConfig?: {
+      apiKey: string;
+      projectId: string;
+      databaseId: string;
+      refreshToken: string;
+      uid: string;
+    } | null;
   }): Promise<void>;
   updateWidgetSettings(options: WidgetSettings): Promise<void>;
   getWidgetSettings(): Promise<WidgetSettings>;
   consumePendingToggles(): Promise<{
-    toggles: Array<{ id: string; completed: boolean; updatedAt: number }>;
+    toggles: Array<{
+      id: string;
+      listId?: string;
+      inSub?: boolean;
+      completed: boolean;
+      updatedAt: number;
+      syncedToCloud?: boolean;
+    }>;
     openAddProduct?: boolean;
   }>;
 }
@@ -1203,9 +1218,9 @@ export default function App() {
     return [...categories, ...extra];
   }, [categories, visibleItems]);
 
-  // Sync active + completed items snapshot and settings to native Android Home Screen Widget
+  // Sync active + completed items snapshot and auth config to native Android Home Screen Widget
   useEffect(() => {
-    if (!Capacitor.isNativePlatform()) return;
+    if (!Capacitor.isNativePlatform() || !authReady) return;
 
     const allCategoriesForWidget = [...categories];
     const knownWidgetCatKeys = new Set(
@@ -1230,6 +1245,7 @@ export default function App() {
     const catOrderByKey = new Map(
       allCategoriesForWidget.map((c, idx) => [c.key, idx])
     );
+    const legacyIdsSet = new Set(legacyItems.map((i) => i.id));
 
     const sortedItemsPayload = [...items]
       .sort((a, b) => {
@@ -1242,16 +1258,22 @@ export default function App() {
         return orderA - orderB;
       })
       .slice(0, 250)
-      .map((i) => ({
-        id: i.id,
-        listId: i.listId,
-        name: i.name,
-        quantity: i.quantity || '',
-        completed: Boolean(i.completed),
-        categoryColor: getCategoryHexColor(catByKey.get(i.category)),
-        categoryOrder:
-          catOrderByKey.get(i.category) ?? allCategoriesForWidget.length,
-      }));
+      .map((i) => {
+        const inSub =
+          (subItemsByList[i.listId] || []).some((sub) => sub.id === i.id) ||
+          !legacyIdsSet.has(i.id);
+        return {
+          id: i.id,
+          listId: i.listId,
+          name: i.name,
+          quantity: i.quantity || '',
+          completed: Boolean(i.completed),
+          categoryColor: getCategoryHexColor(catByKey.get(i.category)),
+          categoryOrder:
+            catOrderByKey.get(i.category) ?? allCategoriesForWidget.length,
+          inSub,
+        };
+      });
 
     const listsPayload = lists.map((l) => ({
       id: l.id,
@@ -1262,8 +1284,27 @@ export default function App() {
       activeListId: selectedListId,
       lists: listsPayload,
       items: sortedItemsPayload,
+      authConfig:
+        user && user.refreshToken
+          ? {
+              apiKey: firebaseConfig.apiKey,
+              projectId: firebaseConfig.projectId,
+              databaseId: firebaseConfig.firestoreDatabaseId,
+              refreshToken: user.refreshToken,
+              uid: user.uid,
+            }
+          : null,
     }).catch(() => {});
-  }, [items, lists, selectedListId, categories]);
+  }, [
+    items,
+    lists,
+    selectedListId,
+    categories,
+    authReady,
+    user,
+    subItemsByList,
+    legacyItems,
+  ]);
 
   // Reconcile toggles, settings, and quick-add action changed directly from Android home screen widget on app open/resume
   const itemsRef = useRef(items);
@@ -1272,6 +1313,8 @@ export default function App() {
   listsRef.current = lists;
   const userRef = useRef(user);
   userRef.current = user;
+  const authReadyRef = useRef(authReady);
+  authReadyRef.current = authReady;
   const subItemsByListRef = useRef(subItemsByList);
   subItemsByListRef.current = subItemsByList;
   const legacyItemsRef = useRef(legacyItems);
@@ -1279,6 +1322,7 @@ export default function App() {
 
   const reconcileFromWidget = useCallback(async () => {
     if (!Capacitor.isNativePlatform()) return;
+    if (!authReadyRef.current) return;
     try {
       const nativeSettings = await WidgetBridge.getWidgetSettings();
       if (nativeSettings && typeof nativeSettings.opacity === 'number') {
@@ -1317,10 +1361,23 @@ export default function App() {
       const toggles = res?.toggles;
       if (!Array.isArray(toggles) || toggles.length === 0) return;
 
-      const toggleMap = new Map<string, boolean>();
+      const toggleMap = new Map<
+        string,
+        {
+          completed: boolean;
+          listId?: string;
+          inSub?: boolean;
+          syncedToCloud?: boolean;
+        }
+      >();
       for (const t of toggles) {
         if (t && typeof t.id === 'string' && typeof t.completed === 'boolean') {
-          toggleMap.set(t.id, t.completed);
+          toggleMap.set(t.id, {
+            completed: t.completed,
+            listId: typeof t.listId === 'string' ? t.listId : undefined,
+            inSub: typeof t.inSub === 'boolean' ? t.inSub : undefined,
+            syncedToCloud: Boolean(t.syncedToCloud),
+          });
         }
       }
       if (toggleMap.size === 0) return;
@@ -1330,60 +1387,107 @@ export default function App() {
         setDemoItems((prev) =>
           prev.map((i) =>
             toggleMap.has(i.id)
-              ? { ...i, completed: toggleMap.get(i.id)! }
+              ? { ...i, completed: toggleMap.get(i.id)!.completed }
               : i
           )
         );
         return;
       }
 
-      const affected = itemsRef.current.filter(
-        (i) => toggleMap.has(i.id) && i.completed !== toggleMap.get(i.id)
-      );
+      // Apply optimistically to cloudItems, subItemsByList, and legacyItems so snapshot merge never reverts them
       setCloudItems((prev) =>
         prev.map((i) =>
           toggleMap.has(i.id)
-            ? { ...i, completed: toggleMap.get(i.id)! }
+            ? { ...i, completed: toggleMap.get(i.id)!.completed }
+            : i
+        )
+      );
+      setSubItemsByList((prev) => {
+        let changed = false;
+        const next: Record<string, ShoppingItem[]> = { ...prev };
+        for (const [listId, listArr] of Object.entries(prev)) {
+          let listChanged = false;
+          const updatedArr = listArr.map((i) => {
+            const t = toggleMap.get(i.id);
+            if (t && i.completed !== t.completed) {
+              listChanged = true;
+              return { ...i, completed: t.completed };
+            }
+            return i;
+          });
+          if (listChanged) {
+            next[listId] = updatedArr;
+            changed = true;
+          }
+        }
+        return changed ? next : prev;
+      });
+      setLegacyItems((prev) =>
+        prev.map((i) =>
+          toggleMap.has(i.id)
+            ? { ...i, completed: toggleMap.get(i.id)!.completed }
             : i
         )
       );
 
-      for (const item of affected) {
-        const nextCompleted = toggleMap.get(item.id)!;
-        const inSub = (subItemsByListRef.current[item.listId] || []).some(
-          (i) => i.id === item.id
-        );
-        const inLegacy = legacyItemsRef.current.some((i) => i.id === item.id);
-        if (inSub || !inLegacy) {
-          void updateDoc(doc(db, 'lists', item.listId, 'items', item.id), {
-            completed: nextCompleted,
+      let pushedUnsynced = false;
+      for (const [itemId, t] of toggleMap.entries()) {
+        if (t.syncedToCloud) continue;
+        const matchedItem = itemsRef.current.find((i) => i.id === itemId);
+        const listId = matchedItem?.listId || t.listId;
+        const inSub =
+          (listId &&
+            (subItemsByListRef.current[listId] || []).some(
+              (i) => i.id === itemId
+            )) ||
+          t.inSub === true;
+        const inLegacy =
+          legacyItemsRef.current.some((i) => i.id === itemId) ||
+          t.inSub === false;
+
+        pushedUnsynced = true;
+        if (listId && (inSub || !inLegacy)) {
+          void updateDoc(doc(db, 'lists', listId, 'items', itemId), {
+            completed: t.completed,
             updatedAt: serverTimestamp(),
           }).catch(() => {});
         }
         if (inLegacy) {
-          void updateDoc(doc(db, 'items', item.id), {
-            completed: nextCompleted,
+          void updateDoc(doc(db, 'items', itemId), {
+            completed: t.completed,
             updatedAt: serverTimestamp(),
           }).catch(() => {});
         }
       }
+      if (!pushedUnsynced) {
+        void syncCloudFromServer(false);
+      }
     } catch {
       // ignore bridge errors on non-Android platforms
     }
-  }, []);
+  }, [syncCloudFromServer]);
+
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform() || !authReady) return;
+    void reconcileFromWidget();
+  }, [authReady, uid, reconcileFromWidget]);
 
   useEffect(() => {
     if (!Capacitor.isNativePlatform()) return;
-    void reconcileFromWidget();
-    const onResume = () => {
+    const onVisibility = () => {
       if (document.visibilityState === 'visible') {
         void reconcileFromWidget();
       }
     };
-    document.addEventListener('visibilitychange', onResume);
+    const onResume = () => {
+      void reconcileFromWidget();
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    document.addEventListener('resume', onResume);
     window.addEventListener('focus', onResume);
     return () => {
-      document.removeEventListener('visibilitychange', onResume);
+      document.removeEventListener('visibilitychange', onVisibility);
+      document.removeEventListener('resume', onResume);
       window.removeEventListener('focus', onResume);
     };
   }, [reconcileFromWidget]);

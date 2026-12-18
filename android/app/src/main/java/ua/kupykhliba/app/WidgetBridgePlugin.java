@@ -23,6 +23,29 @@ public class WidgetBridgePlugin extends Plugin {
         JSArray lists = call.getArray("lists", new JSArray());
         JSArray items = call.getArray("items", new JSArray());
 
+        JSObject authConfig = call.getObject("authConfig", null);
+        if (authConfig != null) {
+            String apiKey = authConfig.getString("apiKey", "");
+            String projectId = authConfig.getString("projectId", "");
+            String databaseId = authConfig.getString("databaseId", "");
+            String refreshToken = authConfig.getString("refreshToken", "");
+            String uid = authConfig.getString("uid", "");
+            if (refreshToken != null && !refreshToken.isEmpty()) {
+                WidgetStorage.saveAuthConfig(
+                    context,
+                    apiKey,
+                    projectId,
+                    databaseId,
+                    refreshToken,
+                    uid
+                );
+            } else {
+                WidgetStorage.clearAuthConfig(context);
+            }
+        } else if (call.hasOption("authConfig")) {
+            WidgetStorage.clearAuthConfig(context);
+        }
+
         WidgetStorage.saveData(
             context,
             activeListId,
@@ -65,7 +88,7 @@ public class WidgetBridgePlugin extends Plugin {
         Context context = getContext();
         WidgetStorage.WidgetSettings current = context != null
             ? WidgetStorage.getSettings(context)
-            : new WidgetStorage.WidgetSettings(85, 15, "light", "ACTIVE", true);
+            : new WidgetStorage.WidgetSettings(92, 15, "light", "ACTIVE", true);
 
         JSObject ret = new JSObject();
         ret.put("opacity", current.opacity);

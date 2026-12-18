@@ -40,25 +40,49 @@
                 android:id="@+id/config_preview_card"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:background="#FFFFFF"
+                android:background="#FCFBF8"
                 android:orientation="vertical"
                 android:padding="12dp">
 
-                <TextView
-                    android:id="@+id/config_preview_title"
-                    android:layout_width="wrap_content"
+                <LinearLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:text="КупиХліба ▾"
-                    android:textColor="#1C1917"
-                    android:textSize="16sp"
-                    android:textStyle="bold" />
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <ImageView
+                        android:layout_width="28dp"
+                        android:layout_height="28dp"
+                        android:contentDescription="@string/app_name"
+                        android:src="@mipmap/ic_launcher" />
+
+                    <TextView
+                        android:id="@+id/config_preview_title"
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_marginStart="8dp"
+                        android:layout_weight="1"
+                        android:text="КупиХліба"
+                        android:textColor="#1C1917"
+                        android:textSize="16sp"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/config_preview_meta"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="1 з 3 куплено"
+                        android:textColor="#15803D"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
 
                 <TextView
                     android:id="@+id/config_preview_item_1"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="6dp"
-                    android:text="• Хліб на заквасці  1 шт"
+                    android:layout_marginTop="8dp"
+                    android:text="☐  Хліб на заквасці  1 шт"
                     android:textColor="#1C1917"
                     android:textSize="15sp" />
 
@@ -67,23 +91,37 @@
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
-                    android:text="• Масло вершкове  2 пач"
+                    android:text="☐  Масло вершкове  2 пач"
                     android:textColor="#1C1917"
                     android:textSize="15sp" />
 
-                <TextView
-                    android:id="@+id/config_preview_item_3"
+                <LinearLayout
+                    android:id="@+id/config_preview_item_3_row"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:layout_marginTop="4dp"
                     android:background="#1A78716C"
-                    android:paddingStart="6dp"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal"
+                    android:paddingStart="4dp"
                     android:paddingTop="3dp"
                     android:paddingEnd="6dp"
-                    android:paddingBottom="3dp"
-                    android:text="✓ Молоко  1 л"
-                    android:textColor="#78716C"
-                    android:textSize="15sp" />
+                    android:paddingBottom="3dp">
+
+                    <ImageView
+                        android:layout_width="16dp"
+                        android:layout_height="16dp"
+                        android:layout_marginEnd="6dp"
+                        android:src="@drawable/widget_checkbox_checked" />
+
+                    <TextView
+                        android:id="@+id/config_preview_item_3"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="Молоко  1 л"
+                        android:textColor="#78716C"
+                        android:textSize="15sp" />
+                </LinearLayout>
             </LinearLayout>
         </FrameLayout>
 
