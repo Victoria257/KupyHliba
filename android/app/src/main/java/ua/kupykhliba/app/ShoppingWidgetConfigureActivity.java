@@ -40,12 +40,19 @@ public class ShoppingWidgetConfigureActivity extends AppCompatActivity {
     private final List<String> listOptionLabels = new ArrayList<>();
 
     private LinearLayout previewCard;
+    private LinearLayout previewSection1;
     private TextView previewTitle;
+    private TextView previewSubtitle;
     private TextView previewMeta;
+    private TextView previewSec1Label;
     private TextView previewItem1;
+    private TextView previewQty1;
     private TextView previewItem2;
+    private TextView previewQty2;
     private View previewItem3Row;
+    private TextView previewDoneLabel;
     private TextView previewItem3;
+    private TextView previewQty3;
     private TextView opacityLabel;
     private TextView fontLabel;
 
@@ -90,12 +97,19 @@ public class ShoppingWidgetConfigureActivity extends AppCompatActivity {
         currentShowCompleted = saved.showCompleted;
 
         previewCard = findViewById(R.id.config_preview_card);
+        previewSection1 = findViewById(R.id.config_preview_section_1);
         previewTitle = findViewById(R.id.config_preview_title);
+        previewSubtitle = findViewById(R.id.config_preview_subtitle);
         previewMeta = findViewById(R.id.config_preview_meta);
+        previewSec1Label = findViewById(R.id.config_preview_sec1_label);
         previewItem1 = findViewById(R.id.config_preview_item_1);
+        previewQty1 = findViewById(R.id.config_preview_qty_1);
         previewItem2 = findViewById(R.id.config_preview_item_2);
+        previewQty2 = findViewById(R.id.config_preview_qty_2);
         previewItem3Row = findViewById(R.id.config_preview_item_3_row);
+        previewDoneLabel = findViewById(R.id.config_preview_done_label);
         previewItem3 = findViewById(R.id.config_preview_item_3);
+        previewQty3 = findViewById(R.id.config_preview_qty_3);
         opacityLabel = findViewById(R.id.config_opacity_value);
         fontLabel = findViewById(R.id.config_font_value);
 
@@ -216,6 +230,7 @@ public class ShoppingWidgetConfigureActivity extends AppCompatActivity {
             ? Color.argb(alpha, 28, 25, 23)
             : Color.argb(alpha, 252, 251, 248);
         int textColor = isDark ? Color.parseColor("#F5F5F4") : Color.parseColor("#1C1917");
+        int qtyColor = isDark ? Color.parseColor("#D6D3D1") : Color.parseColor("#57534E");
         int mutedColor = isDark ? Color.parseColor("#A8A29E") : Color.parseColor("#78716C");
 
         GradientDrawable cardBg = new GradientDrawable();
@@ -224,22 +239,40 @@ public class ShoppingWidgetConfigureActivity extends AppCompatActivity {
         cardBg.setStroke(2, Color.argb(Math.max(50, alpha / 3), 120, 113, 108));
         previewCard.setBackground(cardBg);
 
-        previewTitle.setTextColor(textColor);
-        previewTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, Math.min(24f, currentFontSp + 1f));
-        previewMeta.setTextColor(isDark ? Color.parseColor("#4ADE80") : Color.parseColor("#15803D"));
+        previewSection1.setBackgroundResource(
+            isDark ? R.drawable.widget_group_single_dark : R.drawable.widget_group_single_light
+        );
 
+        previewTitle.setTextColor(textColor);
+        previewTitle.setTextSize(
+            TypedValue.COMPLEX_UNIT_SP,
+            Math.max(14f, Math.min(20f, currentFontSp + 1f))
+        );
+        previewSubtitle.setTextColor(mutedColor);
+        previewMeta.setTextColor(isDark ? Color.parseColor("#4ADE80") : Color.parseColor("#15803D"));
+        previewSec1Label.setTextColor(mutedColor);
+
+        float qtySp = Math.max(10f, currentFontSp - 2f);
         previewItem1.setTextColor(textColor);
         previewItem1.setTextSize(TypedValue.COMPLEX_UNIT_SP, currentFontSp);
+        previewQty1.setTextColor(qtyColor);
+        previewQty1.setTextSize(TypedValue.COMPLEX_UNIT_SP, qtySp);
 
         previewItem2.setTextColor(textColor);
         previewItem2.setTextSize(TypedValue.COMPLEX_UNIT_SP, currentFontSp);
+        previewQty2.setTextColor(qtyColor);
+        previewQty2.setTextSize(TypedValue.COMPLEX_UNIT_SP, qtySp);
 
         if (currentShowCompleted) {
             previewItem3Row.setVisibility(View.VISIBLE);
-            previewItem3Row.setBackgroundColor(
-                isDark ? Color.parseColor("#3357534E") : Color.parseColor("#2978716C")
+            previewItem3Row.setBackgroundResource(
+                isDark
+                    ? R.drawable.widget_group_done_single_dark
+                    : R.drawable.widget_group_done_single_light
             );
-            SpannableString struck = new SpannableString("Молоко  1 л");
+            previewDoneLabel.setTextColor(mutedColor);
+
+            SpannableString struck = new SpannableString("Молоко");
             struck.setSpan(
                 new StrikethroughSpan(),
                 0,
@@ -249,6 +282,17 @@ public class ShoppingWidgetConfigureActivity extends AppCompatActivity {
             previewItem3.setText(struck);
             previewItem3.setTextColor(mutedColor);
             previewItem3.setTextSize(TypedValue.COMPLEX_UNIT_SP, currentFontSp);
+
+            SpannableString struckQty = new SpannableString("1 л");
+            struckQty.setSpan(
+                new StrikethroughSpan(),
+                0,
+                struckQty.length(),
+                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
+            );
+            previewQty3.setText(struckQty);
+            previewQty3.setTextColor(mutedColor);
+            previewQty3.setTextSize(TypedValue.COMPLEX_UNIT_SP, qtySp);
         } else {
             previewItem3Row.setVisibility(View.GONE);
         }

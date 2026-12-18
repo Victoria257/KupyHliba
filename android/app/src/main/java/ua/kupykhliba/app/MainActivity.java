@@ -55,9 +55,14 @@ public class MainActivity extends BridgeActivity {
     }
 
     private void handleWidgetLaunchIntent(Intent intent) {
-        if (intent != null && intent.getBooleanExtra("openAddProduct", false)) {
+        if (intent == null) return;
+        if (intent.getBooleanExtra("openAddProduct", false)) {
             WidgetStorage.setPendingOpenAdd(this, true);
             intent.removeExtra("openAddProduct");
+        }
+        if (intent.getBooleanExtra("openWidgetSettings", false)) {
+            WidgetStorage.setPendingOpenWidgetSettings(this, true);
+            intent.removeExtra("openWidgetSettings");
         }
     }
 }

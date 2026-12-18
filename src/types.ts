@@ -30,6 +30,7 @@ export interface ShoppingItem {
   priceExact: number;
   priceMin: number;
   priceMax: number;
+  updatedAt?: number;
 }
 
 export interface CatalogProduct {

@@ -44,6 +44,9 @@ interface FamilySectionProps {
   widgetSettings: WidgetSettings;
   onUpdateWidgetSettings: (next: WidgetSettings) => void;
   resetSignal?: number;
+  initialSubSection?: SettingsSubSection | null;
+  openWidgetSignal?: number;
+  onClearInitialSubSection?: () => void;
 }
 
 export const FamilySection: React.FC<FamilySectionProps> = ({
@@ -55,15 +58,26 @@ export const FamilySection: React.FC<FamilySectionProps> = ({
   widgetSettings,
   onUpdateWidgetSettings,
   resetSignal = 0,
+  initialSubSection = null,
+  openWidgetSignal = 0,
+  onClearInitialSubSection,
 }) => {
   const [activeSubSection, setActiveSubSection] =
-    useState<SettingsSubSection | null>(null);
+    useState<SettingsSubSection | null>(initialSubSection);
 
   useEffect(() => {
     if (resetSignal > 0) {
       setActiveSubSection(null);
     }
   }, [resetSignal]);
+
+  useEffect(() => {
+    if (openWidgetSignal > 0) {
+      setActiveSubSection('widget');
+      onClearInitialSubSection?.();
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  }, [openWidgetSignal, onClearInitialSubSection]);
 
   const openSubSection = (sub: SettingsSubSection) => {
     setActiveSubSection(sub);
@@ -377,7 +391,10 @@ export const FamilySection: React.FC<FamilySectionProps> = ({
           <div className="flex items-center gap-3">
             <button
               type="button"
-              onClick={() => setActiveSubSection(null)}
+              onClick={() => {
+                setActiveSubSection(null);
+                onClearInitialSubSection?.();
+              }}
               className="min-h-[44px] px-3.5 rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 hover:bg-stone-100 dark:hover:bg-stone-800 text-xs sm:text-sm font-semibold text-stone-700 dark:text-stone-200 flex items-center gap-1.5 transition-colors shrink-0"
             >
               <ChevronLeft className="w-4 h-4" />
@@ -708,7 +725,7 @@ export const FamilySection: React.FC<FamilySectionProps> = ({
 
           {/* SUB-SECTION 3: Налаштування віджету */}
           {activeSubSection === 'widget' && (
-            <div className="bg-white dark:bg-stone-900 rounded-3xl border border-stone-200 dark:border-stone-800 p-4 sm:p-6 space-y-4">
+            <div className="bg-white dark:bg-stone-900 rounded-3xl border border-stone-200 dark:border-stone-800 p-4 sm:p-6 space-y-5">
               <div className="flex items-start gap-2.5">
                 <Smartphone className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
                 <div className="min-w-0">
@@ -721,300 +738,166 @@ export const FamilySection: React.FC<FamilySectionProps> = ({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 items-start">
-                <div className="space-y-4">
-                  {/* Opacity slider */}
-                  <div className="p-3.5 rounded-2xl bg-stone-50 dark:bg-stone-800/50 border border-stone-200/80 dark:border-stone-700/70 space-y-2">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-semibold text-stone-800 dark:text-stone-200">
-                        Непрозорість фону
-                      </span>
-                      <span className="font-mono font-bold text-amber-700 dark:text-amber-400 tabular-nums">
-                        {widgetSettings.opacity}%
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min={0}
-                      max={100}
-                      step={5}
-                      value={widgetSettings.opacity}
-                      onChange={(e) =>
-                        onUpdateWidgetSettings({
-                          ...widgetSettings,
-                          opacity: Number(e.target.value),
-                        })
-                      }
-                      className="w-full accent-amber-600 cursor-pointer"
-                    />
-                    <div className="flex justify-between text-[11px] text-stone-500">
-                      <span>Прозорий (0%)</span>
-                      <span>Щільний (100%)</span>
-                    </div>
-                  </div>
-
-                  {/* Font size slider */}
-                  <div className="p-3.5 rounded-2xl bg-stone-50 dark:bg-stone-800/50 border border-stone-200/80 dark:border-stone-700/70 space-y-2">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-semibold text-stone-800 dark:text-stone-200">
-                        Розмір шрифту
-                      </span>
-                      <span className="font-mono font-bold text-amber-700 dark:text-amber-400 tabular-nums">
-                        {widgetSettings.fontSizeSp} sp
-                      </span>
-                    </div>
-                    <input
-                      type="range"
-                      min={11}
-                      max={24}
-                      step={1}
-                      value={widgetSettings.fontSizeSp}
-                      onChange={(e) =>
-                        onUpdateWidgetSettings({
-                          ...widgetSettings,
-                          fontSizeSp: Number(e.target.value),
-                        })
-                      }
-                      className="w-full accent-amber-600 cursor-pointer"
-                    />
-                    <div className="flex justify-between text-[11px] text-stone-500">
-                      <span>Дрібний (11)</span>
-                      <span>Великий (24)</span>
-                    </div>
-                  </div>
-
-                  {/* Theme + List to show */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div className="space-y-1.5">
-                      <span className="block text-xs font-semibold text-stone-700 dark:text-stone-300">
-                        Тема віджета
-                      </span>
-                      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-stone-100 dark:bg-stone-800">
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onUpdateWidgetSettings({
-                              ...widgetSettings,
-                              theme: 'light',
-                            })
-                          }
-                          className={`min-h-[40px] rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
-                            widgetSettings.theme === 'light'
-                              ? 'bg-white dark:bg-stone-700 text-stone-900 dark:text-stone-100 shadow-xs'
-                              : 'text-stone-600 dark:text-stone-400'
-                          }`}
-                        >
-                          <Sun className="w-3.5 h-3.5" />
-                          <span>Світла</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            onUpdateWidgetSettings({
-                              ...widgetSettings,
-                              theme: 'dark',
-                            })
-                          }
-                          className={`min-h-[40px] rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
-                            widgetSettings.theme === 'dark'
-                              ? 'bg-stone-900 text-white shadow-xs'
-                              : 'text-stone-600 dark:text-stone-400'
-                          }`}
-                        >
-                          <Moon className="w-3.5 h-3.5" />
-                          <span>Темна</span>
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="space-y-1.5">
-                      <span className="block text-xs font-semibold text-stone-700 dark:text-stone-300">
-                        Що показувати у віджеті
-                      </span>
-                      <RoundedSelectField
-                        value={widgetSettings.pinnedListId}
-                        onChange={(val) =>
-                          onUpdateWidgetSettings({
-                            ...widgetSettings,
-                            pinnedListId: val,
-                          })
-                        }
-                        modalTitle="Список для віджета"
-                        options={[
-                          { value: 'ACTIVE', label: 'Поточний відкритий' },
-                          { value: 'ALL', label: 'Загальний список' },
-                          ...lists.map((l) => ({
-                            value: l.id,
-                            label: l.title,
-                            dotClass: LIST_COLORS[l.color]?.dotClass,
-                          })),
-                        ]}
-                        triggerClassName="w-full h-11 px-3 rounded-2xl bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 text-xs font-semibold text-stone-900 dark:text-stone-100"
-                      />
-                    </div>
-                  </div>
-
-                  {/* Toggle: show completed items on widget */}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      onUpdateWidgetSettings({
-                        ...widgetSettings,
-                        showCompleted: !widgetSettings.showCompleted,
-                      })
-                    }
-                    className="w-full min-h-[56px] p-3.5 rounded-2xl bg-stone-50 dark:bg-stone-800/50 border border-stone-200/80 dark:border-stone-700/70 flex items-center justify-between gap-3 text-left"
+              {/* Live Widget Preview at TOP */}
+              <div className="space-y-2">
+                <span className="block text-xs font-semibold text-stone-600 dark:text-stone-400">
+                  Зразок віджету:
+                </span>
+                <div className="rounded-3xl p-3.5 sm:p-5 bg-gradient-to-br from-amber-200/70 via-stone-200/60 to-emerald-200/60 dark:from-stone-800 dark:via-amber-950/50 dark:to-stone-900 border border-stone-200/80 dark:border-stone-700">
+                  <div
+                    className="max-w-md mx-auto rounded-[22px] border border-stone-500/20 shadow-sm overflow-hidden transition-all"
+                    style={{
+                      fontFamily:
+                        'Roboto, "Noto Sans", "Segoe UI", Arial, sans-serif',
+                      backgroundColor:
+                        widgetSettings.theme === 'dark'
+                          ? `rgba(28, 25, 23, ${widgetSettings.opacity / 100})`
+                          : `rgba(252, 251, 248, ${widgetSettings.opacity / 100})`,
+                      color:
+                        widgetSettings.theme === 'dark'
+                          ? '#F5F5F4'
+                          : '#1C1917',
+                    }}
                   >
-                    <div className="min-w-0">
-                      <p className="text-xs font-semibold text-stone-800 dark:text-stone-200">
-                        Показувати куплені (викреслені) на віджеті
-                      </p>
-                      <p className="text-[11px] text-stone-500 dark:text-stone-400">
-                        Викреслені товари будуть відображатися знизу списку
-                      </p>
-                    </div>
-                    <span
-                      className={`w-12 h-7 rounded-full transition-colors p-1 flex items-center shrink-0 ${
-                        widgetSettings.showCompleted
-                          ? 'bg-amber-600 justify-end'
-                          : 'bg-stone-300 dark:bg-stone-700 justify-start'
-                      }`}
-                    >
-                      <span className="w-5 h-5 rounded-full bg-white shadow-xs" />
-                    </span>
-                  </button>
-                </div>
-
-                {/* Live Widget Preview */}
-                <div className="space-y-2">
-                  <span className="block text-xs font-semibold text-stone-600 dark:text-stone-400">
-                    Попередній перегляд віджета:
-                  </span>
-                  <div className="rounded-3xl p-4 bg-gradient-to-br from-amber-200/70 via-stone-200/60 to-emerald-200/60 dark:from-stone-800 dark:via-amber-950/50 dark:to-stone-900 border border-stone-200/80 dark:border-stone-700">
-                    <div
-                      className="rounded-2xl border border-black/10 shadow-sm overflow-hidden transition-all"
-                      style={{
-                        backgroundColor:
-                          widgetSettings.theme === 'dark'
-                            ? `rgba(28, 25, 23, ${widgetSettings.opacity / 100})`
-                            : `rgba(252, 251, 248, ${widgetSettings.opacity / 100})`,
-                        color:
-                          widgetSettings.theme === 'dark'
-                            ? '#F5F5F4'
-                            : '#1C1917',
-                      }}
-                    >
-                      <div className="p-3.5 space-y-2.5">
-                        {/* Header */}
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2 min-w-0">
-                            <img
-                              src="/pwa-192x192.png"
-                              alt="КупиХліба"
-                              className="w-8 h-8 rounded-lg object-cover shrink-0"
-                            />
-                            <div className="min-w-0">
-                              <div
-                                className="font-bold leading-tight truncate"
-                                style={{
-                                  fontSize: `${Math.min(20, widgetSettings.fontSizeSp + 1)}px`,
-                                }}
-                              >
-                                КупиХліба
-                              </div>
-                              <div className="text-[10px] opacity-65 truncate">
-                                Списки покупок
-                              </div>
+                    <div className="p-3 space-y-2">
+                      {/* Header */}
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <img
+                            src="/pwa-192x192.png"
+                            alt="КупиХліба"
+                            className="w-9 h-9 rounded-xl object-cover shrink-0"
+                          />
+                          <div className="min-w-0">
+                            <div
+                              className="font-bold leading-tight truncate"
+                              style={{
+                                fontSize: `${Math.max(14, Math.min(20, widgetSettings.fontSizeSp + 1))}px`,
+                              }}
+                            >
+                              КупиХліба
+                            </div>
+                            <div
+                              className="truncate"
+                              style={{
+                                fontSize: '11px',
+                                fontWeight: 400,
+                                color:
+                                  widgetSettings.theme === 'dark'
+                                    ? '#A8A29E'
+                                    : '#78716C',
+                              }}
+                            >
+                              Списки покупок
                             </div>
                           </div>
+                        </div>
+                        <span
+                          className={`w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${
+                            widgetSettings.theme === 'dark'
+                              ? 'bg-stone-800 text-stone-300'
+                              : 'bg-stone-200/80 text-stone-600'
+                          }`}
+                        >
+                          <Settings className="w-4 h-4" />
+                        </span>
+                      </div>
+
+                      {/* List Selector Pill + Progress */}
+                      <div className="flex items-center justify-between gap-2 pb-2 border-b border-stone-500/15">
+                        <div
+                          className={`px-2.5 py-1.5 rounded-xl border font-bold flex items-center gap-1.5 min-w-0 truncate ${
+                            widgetSettings.theme === 'dark'
+                              ? 'bg-stone-800/90 border-stone-700'
+                              : 'bg-[#F3ECE0] border-[#E2D6C3]'
+                          }`}
+                          style={{ fontSize: '13px' }}
+                        >
+                          <Users className="w-3.5 h-3.5 opacity-70 shrink-0" />
+                          <span className="truncate">Родина</span>
+                          <span className="opacity-60">▾</span>
+                        </div>
+                        <div className="flex items-center gap-1.5 shrink-0">
                           <span
-                            className={`w-7 h-7 rounded-xl flex items-center justify-center shrink-0 ${
-                              widgetSettings.theme === 'dark'
-                                ? 'bg-stone-800 text-stone-300'
-                                : 'bg-stone-200/80 text-stone-600'
-                            }`}
+                            className="w-8 h-8 rounded-full border-[2.5px] border-emerald-600 font-bold flex items-center justify-center"
+                            style={{
+                              fontSize: '9px',
+                              fontVariantNumeric: 'tabular-nums',
+                              color:
+                                widgetSettings.theme === 'dark'
+                                  ? '#4ADE80'
+                                  : '#15803D',
+                            }}
                           >
-                            <Settings className="w-3.5 h-3.5" />
+                            25%
+                          </span>
+                          <span
+                            className="font-bold"
+                            style={{
+                              fontSize: '11px',
+                              fontVariantNumeric: 'tabular-nums',
+                            }}
+                          >
+                            1 з 4 куплено
                           </span>
                         </div>
+                      </div>
 
-                        {/* List Selector Pill + Progress */}
-                        <div className="flex items-center justify-between gap-2 pb-2 border-b border-current/10">
-                          <div
-                            className={`px-2.5 py-1 rounded-xl border text-xs font-bold flex items-center gap-1.5 min-w-0 truncate ${
+                      {/* Framed Category Sections matching Android Widget */}
+                      <div className="space-y-1.5">
+                        {/* Section 1: Продукти */}
+                        <div
+                          className="rounded-xl border overflow-hidden"
+                          style={{
+                            borderColor:
                               widgetSettings.theme === 'dark'
-                                ? 'bg-stone-800/90 border-stone-700'
-                                : 'bg-white/95 border-stone-300/80'
-                            }`}
+                                ? 'rgba(168, 162, 158, 0.25)'
+                                : 'rgba(120, 113, 108, 0.22)',
+                            backgroundColor:
+                              widgetSettings.theme === 'dark'
+                                ? 'rgba(255, 255, 255, 0.04)'
+                                : 'rgba(255, 255, 255, 0.45)',
+                          }}
+                        >
+                          <div
+                            className="px-2.5 pt-1.5 pb-0.5 flex items-center gap-1.5 font-bold"
+                            style={{
+                              fontSize: '10px',
+                              color:
+                                widgetSettings.theme === 'dark'
+                                  ? '#A8A29E'
+                                  : '#78716C',
+                            }}
                           >
-                            <Users className="w-3.5 h-3.5 opacity-70 shrink-0" />
-                            <span className="truncate">Родина</span>
-                            <span className="opacity-60">▾</span>
+                            <span
+                              className="w-1.5 h-1.5 rounded-full shrink-0"
+                              style={{ backgroundColor: '#F59E0B' }}
+                            />
+                            <span className="truncate">Продукти</span>
                           </div>
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <span className="w-6 h-6 rounded-full border-2 border-emerald-600 text-[9px] font-bold text-emerald-700 dark:text-emerald-400 flex items-center justify-center tabular-nums">
-                              33%
-                            </span>
-                            <span className="text-[11px] font-bold tabular-nums">
-                              1 з 3 куплено
-                            </span>
-                          </div>
-                        </div>
 
-                        {/* Items */}
-                        <div className="space-y-1.5">
                           {[
-                            {
-                              name: 'Хліб на заквасці',
-                              qty: '1 шт',
-                              dot: '#F59E0B',
-                              done: false,
-                            },
-                            {
-                              name: 'Масло 82.5%',
-                              qty: '2 пач',
-                              dot: '#F59E0B',
-                              done: false,
-                            },
-                            ...(widgetSettings.showCompleted
-                              ? [
-                                  {
-                                    name: 'Губки для посуду',
-                                    qty: '1 уп',
-                                    dot: '#0EA5E9',
-                                    done: true,
-                                  },
-                                ]
-                              : []),
-                          ].map((sample) => (
+                            { name: 'Хліб на заквасці', qty: '1 шт' },
+                            { name: 'Масло 82.5%', qty: '2 пач' },
+                          ].map((sample, idx) => (
                             <div
                               key={sample.name}
-                              className={`flex items-center justify-between gap-2 rounded-lg px-1.5 py-1 ${
-                                sample.done ? 'bg-stone-500/15 opacity-70' : ''
+                              className={`flex items-center justify-between gap-2 px-2 py-1.5 ${
+                                idx > 0
+                                  ? widgetSettings.theme === 'dark'
+                                    ? 'border-t border-white/10'
+                                    : 'border-t border-stone-500/10'
+                                  : ''
                               }`}
                             >
                               <div className="flex items-center gap-2 min-w-0">
-                                <span
-                                  className={`w-4 h-4 rounded-sm flex items-center justify-center shrink-0 ${
-                                    sample.done
-                                      ? 'bg-emerald-600 text-white'
-                                      : 'border border-stone-400/80'
-                                  }`}
-                                >
-                                  {sample.done && <Check className="w-3 h-3" />}
-                                </span>
+                                <span className="w-4 h-4 rounded-sm border border-stone-400/80 shrink-0" />
                                 <span
                                   className="w-2 h-2 rounded-full shrink-0"
-                                  style={{
-                                    backgroundColor: sample.done
-                                      ? '#A8A29E'
-                                      : sample.dot,
-                                  }}
+                                  style={{ backgroundColor: '#F59E0B' }}
                                 />
                                 <span
-                                  className={`font-medium truncate ${
-                                    sample.done ? 'line-through' : ''
-                                  }`}
+                                  className="font-normal truncate"
                                   style={{
                                     fontSize: `${widgetSettings.fontSizeSp}px`,
                                   }}
@@ -1022,60 +905,362 @@ export const FamilySection: React.FC<FamilySectionProps> = ({
                                   {sample.name}
                                 </span>
                               </div>
-                              {sample.qty && (
-                                <span
-                                  className={`opacity-75 shrink-0 ${
-                                    sample.done ? 'line-through' : ''
-                                  }`}
-                                  style={{
-                                    fontSize: `${Math.max(10, widgetSettings.fontSizeSp - 2)}px`,
-                                  }}
-                                >
-                                  {sample.qty}
-                                </span>
-                              )}
+                              <span
+                                className="font-normal shrink-0"
+                                style={{
+                                  fontSize: `${Math.max(10, widgetSettings.fontSizeSp - 2)}px`,
+                                  color:
+                                    widgetSettings.theme === 'dark'
+                                      ? '#D6D3D1'
+                                      : '#57534E',
+                                }}
+                              >
+                                {sample.qty}
+                              </span>
                             </div>
                           ))}
                         </div>
-                      </div>
 
-                      {/* Footer */}
-                      <div
-                        className="px-3.5 py-2.5 space-y-1.5 border-t border-current/10"
-                        style={{
-                          backgroundColor:
-                            widgetSettings.theme === 'dark'
-                              ? `rgba(38, 35, 32, ${widgetSettings.opacity / 100})`
-                              : `rgba(244, 237, 225, ${widgetSettings.opacity / 100})`,
-                        }}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-600 text-white text-xs font-bold">
-                            <Plus className="w-3.5 h-3.5" />
-                            <span>Додати товар</span>
-                          </div>
-                          <span
-                            className={`w-7 h-7 rounded-xl flex items-center justify-center shrink-0 ${
+                        {/* Section 2: Хімія */}
+                        <div
+                          className="rounded-xl border overflow-hidden"
+                          style={{
+                            borderColor:
                               widgetSettings.theme === 'dark'
-                                ? 'bg-stone-800 text-stone-300'
-                                : 'bg-white/80 border border-stone-300/70 text-stone-600'
-                            }`}
+                                ? 'rgba(168, 162, 158, 0.25)'
+                                : 'rgba(120, 113, 108, 0.22)',
+                            backgroundColor:
+                              widgetSettings.theme === 'dark'
+                                ? 'rgba(255, 255, 255, 0.04)'
+                                : 'rgba(255, 255, 255, 0.45)',
+                          }}
+                        >
+                          <div
+                            className="px-2.5 pt-1.5 pb-0.5 flex items-center gap-1.5 font-bold"
+                            style={{
+                              fontSize: '10px',
+                              color:
+                                widgetSettings.theme === 'dark'
+                                  ? '#A8A29E'
+                                  : '#78716C',
+                            }}
                           >
-                            <RefreshCw className="w-3.5 h-3.5" />
-                          </span>
+                            <span
+                              className="w-1.5 h-1.5 rounded-full shrink-0"
+                              style={{ backgroundColor: '#0EA5E9' }}
+                            />
+                            <span className="truncate">Хімія</span>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 px-2 py-1.5">
+                            <div className="flex items-center gap-2 min-w-0">
+                              <span className="w-4 h-4 rounded-sm border border-stone-400/80 shrink-0" />
+                              <span
+                                className="w-2 h-2 rounded-full shrink-0"
+                                style={{ backgroundColor: '#0EA5E9' }}
+                              />
+                              <span
+                                className="font-normal truncate"
+                                style={{
+                                  fontSize: `${widgetSettings.fontSizeSp}px`,
+                                }}
+                              >
+                                Губки для посуду
+                              </span>
+                            </div>
+                            <span
+                              className="font-normal shrink-0"
+                              style={{
+                                fontSize: `${Math.max(10, widgetSettings.fontSizeSp - 2)}px`,
+                                color:
+                                  widgetSettings.theme === 'dark'
+                                    ? '#D6D3D1'
+                                    : '#57534E',
+                              }}
+                            >
+                              1 уп
+                            </span>
+                          </div>
                         </div>
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-[11px] font-bold opacity-80">
-                            Усі списки →
-                          </span>
-                          <span className="text-[10px] opacity-65 tabular-nums">
-                            Оновлено 12:30
-                          </span>
+
+                        {/* Section 3: Куплено (Gray Frame when showCompleted) */}
+                        {widgetSettings.showCompleted && (
+                          <div
+                            className="rounded-xl border overflow-hidden"
+                            style={{
+                              borderColor:
+                                widgetSettings.theme === 'dark'
+                                  ? 'rgba(168, 162, 158, 0.2)'
+                                  : 'rgba(120, 113, 108, 0.22)',
+                              backgroundColor:
+                                widgetSettings.theme === 'dark'
+                                  ? 'rgba(87, 83, 78, 0.28)'
+                                  : 'rgba(120, 113, 108, 0.14)',
+                            }}
+                          >
+                            <div
+                              className="px-2.5 pt-1.5 pb-0.5 font-bold"
+                              style={{
+                                fontSize: '10px',
+                                color:
+                                  widgetSettings.theme === 'dark'
+                                    ? '#A8A29E'
+                                    : '#78716C',
+                              }}
+                            >
+                              Куплено
+                            </div>
+                            <div className="flex items-center justify-between gap-2 px-2 py-1.5">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span className="w-4 h-4 rounded-sm bg-emerald-600 text-white flex items-center justify-center shrink-0">
+                                  <Check className="w-3 h-3" />
+                                </span>
+                                <span
+                                  className="w-2 h-2 rounded-full shrink-0"
+                                  style={{ backgroundColor: '#A8A29E' }}
+                                />
+                                <span
+                                  className="font-normal line-through truncate"
+                                  style={{
+                                    fontSize: `${widgetSettings.fontSizeSp}px`,
+                                    color:
+                                      widgetSettings.theme === 'dark'
+                                        ? '#A8A29E'
+                                        : '#78716C',
+                                  }}
+                                >
+                                  Молоко
+                                </span>
+                              </div>
+                              <span
+                                className="font-normal line-through shrink-0"
+                                style={{
+                                  fontSize: `${Math.max(10, widgetSettings.fontSizeSp - 2)}px`,
+                                  color:
+                                    widgetSettings.theme === 'dark'
+                                      ? '#A8A29E'
+                                      : '#78716C',
+                                }}
+                              >
+                                1 л
+                              </span>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* Footer */}
+                    <div
+                      className="px-3 py-2 space-y-1 border-t border-stone-500/15"
+                      style={{
+                        backgroundColor:
+                          widgetSettings.theme === 'dark'
+                            ? `rgba(38, 35, 32, ${widgetSettings.opacity / 100})`
+                            : `rgba(244, 237, 225, ${widgetSettings.opacity / 100})`,
+                      }}
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <div
+                          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-600 text-white font-bold"
+                          style={{ fontSize: '13px' }}
+                        >
+                          <Plus className="w-3.5 h-3.5" />
+                          <span>Додати товар</span>
                         </div>
+                        <span
+                          className={`w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${
+                            widgetSettings.theme === 'dark'
+                              ? 'bg-stone-800 text-stone-300'
+                              : 'bg-white/80 border border-stone-300/70 text-stone-600'
+                          }`}
+                        >
+                          <RefreshCw className="w-3.5 h-3.5" />
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span
+                          className="font-bold opacity-85"
+                          style={{ fontSize: '12px' }}
+                        >
+                          Усі списки →
+                        </span>
+                        <span
+                          className="font-normal opacity-65"
+                          style={{
+                            fontSize: '10px',
+                            fontVariantNumeric: 'tabular-nums',
+                          }}
+                        >
+                          Оновлено 12:30
+                        </span>
                       </div>
                     </div>
                   </div>
                 </div>
+              </div>
+
+              {/* Widget Settings Controls */}
+              <div className="space-y-4">
+                {/* Opacity slider */}
+                <div className="p-3.5 rounded-2xl bg-stone-50 dark:bg-stone-800/50 border border-stone-200/80 dark:border-stone-700/70 space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-stone-800 dark:text-stone-200">
+                      Непрозорість фону
+                    </span>
+                    <span className="font-mono font-bold text-amber-700 dark:text-amber-400 tabular-nums">
+                      {widgetSettings.opacity}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={0}
+                    max={100}
+                    step={5}
+                    value={widgetSettings.opacity}
+                    onChange={(e) =>
+                      onUpdateWidgetSettings({
+                        ...widgetSettings,
+                        opacity: Number(e.target.value),
+                      })
+                    }
+                    className="w-full accent-amber-600 cursor-pointer"
+                  />
+                  <div className="flex justify-between text-[11px] text-stone-500">
+                    <span>Прозорий (0%)</span>
+                    <span>Щільний (100%)</span>
+                  </div>
+                </div>
+
+                {/* Font size slider */}
+                <div className="p-3.5 rounded-2xl bg-stone-50 dark:bg-stone-800/50 border border-stone-200/80 dark:border-stone-700/70 space-y-2">
+                  <div className="flex items-center justify-between text-xs">
+                    <span className="font-semibold text-stone-800 dark:text-stone-200">
+                      Розмір шрифту
+                    </span>
+                    <span className="font-mono font-bold text-amber-700 dark:text-amber-400 tabular-nums">
+                      {widgetSettings.fontSizeSp} sp
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={11}
+                    max={24}
+                    step={1}
+                    value={widgetSettings.fontSizeSp}
+                    onChange={(e) =>
+                      onUpdateWidgetSettings({
+                        ...widgetSettings,
+                        fontSizeSp: Number(e.target.value),
+                      })
+                    }
+                    className="w-full accent-amber-600 cursor-pointer"
+                  />
+                  <div className="flex justify-between text-[11px] text-stone-500">
+                    <span>Дрібний (11)</span>
+                    <span>Великий (24)</span>
+                  </div>
+                </div>
+
+                {/* Theme + List to show */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="space-y-1.5">
+                    <span className="block text-xs font-semibold text-stone-700 dark:text-stone-300">
+                      Тема віджета
+                    </span>
+                    <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-stone-100 dark:bg-stone-800">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateWidgetSettings({
+                            ...widgetSettings,
+                            theme: 'light',
+                          })
+                        }
+                        className={`min-h-[40px] rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+                          widgetSettings.theme === 'light'
+                            ? 'bg-white dark:bg-stone-700 text-stone-900 dark:text-stone-100 shadow-xs'
+                            : 'text-stone-600 dark:text-stone-400'
+                        }`}
+                      >
+                        <Sun className="w-3.5 h-3.5" />
+                        <span>Світла</span>
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          onUpdateWidgetSettings({
+                            ...widgetSettings,
+                            theme: 'dark',
+                          })
+                        }
+                        className={`min-h-[40px] rounded-lg text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors ${
+                          widgetSettings.theme === 'dark'
+                            ? 'bg-stone-900 text-white shadow-xs'
+                            : 'text-stone-600 dark:text-stone-400'
+                        }`}
+                      >
+                        <Moon className="w-3.5 h-3.5" />
+                        <span>Темна</span>
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    <span className="block text-xs font-semibold text-stone-700 dark:text-stone-300">
+                      Що показувати у віджеті
+                    </span>
+                    <RoundedSelectField
+                      value={widgetSettings.pinnedListId}
+                      onChange={(val) =>
+                        onUpdateWidgetSettings({
+                          ...widgetSettings,
+                          pinnedListId: val,
+                        })
+                      }
+                      modalTitle="Список для віджета"
+                      options={[
+                        { value: 'ACTIVE', label: 'Поточний відкритий' },
+                        { value: 'ALL', label: 'Загальний список' },
+                        ...lists.map((l) => ({
+                          value: l.id,
+                          label: l.title,
+                          dotClass: LIST_COLORS[l.color]?.dotClass,
+                        })),
+                      ]}
+                      triggerClassName="w-full h-11 px-3 rounded-2xl bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 text-xs font-semibold text-stone-900 dark:text-stone-100"
+                    />
+                  </div>
+                </div>
+
+                {/* Toggle: show completed items on widget */}
+                <button
+                  type="button"
+                  onClick={() =>
+                    onUpdateWidgetSettings({
+                      ...widgetSettings,
+                      showCompleted: !widgetSettings.showCompleted,
+                    })
+                  }
+                  className="w-full min-h-[56px] p-3.5 rounded-2xl bg-stone-50 dark:bg-stone-800/50 border border-stone-200/80 dark:border-stone-700/70 flex items-center justify-between gap-3 text-left"
+                >
+                  <div className="min-w-0">
+                    <p className="text-xs font-semibold text-stone-800 dark:text-stone-200">
+                      Показувати куплені (викреслені) на віджеті
+                    </p>
+                    <p className="text-[11px] text-stone-500 dark:text-stone-400">
+                      Викреслені товари будуть відображатися знизу списку
+                    </p>
+                  </div>
+                  <span
+                    className={`w-12 h-7 rounded-full transition-colors p-1 flex items-center shrink-0 ${
+                      widgetSettings.showCompleted
+                        ? 'bg-amber-600 justify-end'
+                        : 'bg-stone-300 dark:bg-stone-700 justify-start'
+                    }`}
+                  >
+                    <span className="w-5 h-5 rounded-full bg-white shadow-xs" />
+                  </span>
+                </button>
               </div>
             </div>
           )}

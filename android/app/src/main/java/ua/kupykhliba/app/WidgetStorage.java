@@ -26,6 +26,7 @@ public final class WidgetStorage {
     private static final String KEY_SHOW_COMPLETED = "showCompleted";
     private static final String KEY_DROPDOWN_OPEN = "dropdownOpen";
     private static final String KEY_PENDING_OPEN_ADD = "pendingOpenAdd";
+    private static final String KEY_PENDING_OPEN_WIDGET_SETTINGS = "pendingOpenWidgetSettings";
     private static final String KEY_ACTIVE_LIST_ID = "activeListId";
     private static final String KEY_LISTS_JSON = "listsJson";
     private static final String KEY_ITEMS_JSON = "itemsJson";
@@ -82,34 +83,45 @@ public final class WidgetStorage {
         public final String listId;
         public final String name;
         public final String quantity;
+        public final String categoryKey;
+        public final String categoryLabel;
         public final int dotColor;
         public final boolean completed;
         public final int categoryOrder;
+        public final long updatedAt;
 
         public WidgetItemEntry(
             String id,
             String listId,
             String name,
             String quantity,
+            String categoryKey,
+            String categoryLabel,
             int dotColor,
             boolean completed,
-            int categoryOrder
+            int categoryOrder,
+            long updatedAt
         ) {
             this.id = id;
             this.listId = listId;
             this.name = name;
             this.quantity = quantity;
+            this.categoryKey = categoryKey;
+            this.categoryLabel = categoryLabel;
             this.dotColor = dotColor;
             this.completed = completed;
             this.categoryOrder = categoryOrder;
+            this.updatedAt = updatedAt;
         }
     }
 
     public static class CategoryStyle {
+        public final String label;
         public final String colorHex;
         public final int order;
 
-        public CategoryStyle(String colorHex, int order) {
+        public CategoryStyle(String label, String colorHex, int order) {
+            this.label = label;
             this.colorHex = colorHex;
             this.order = order;
         }
@@ -349,6 +361,19 @@ public final class WidgetStorage {
         return pending;
     }
 
+    public static void setPendingOpenWidgetSettings(Context context, boolean pending) {
+        prefs(context).edit().putBoolean(KEY_PENDING_OPEN_WIDGET_SETTINGS, pending).apply();
+    }
+
+    public static boolean consumePendingOpenWidgetSettings(Context context) {
+        SharedPreferences sp = prefs(context);
+        boolean pending = sp.getBoolean(KEY_PENDING_OPEN_WIDGET_SETTINGS, false);
+        if (pending) {
+            sp.edit().putBoolean(KEY_PENDING_OPEN_WIDGET_SETTINGS, false).apply();
+        }
+        return pending;
+    }
+
     public static synchronized void saveData(
         Context context,
         String activeListId,
@@ -394,6 +419,16 @@ public final class WidgetStorage {
             .apply();
     }
 
+    private static class PendingOverride {
+        final boolean completed;
+        final long updatedAt;
+
+        PendingOverride(boolean completed, long updatedAt) {
+            this.completed = completed;
+            this.updatedAt = updatedAt;
+        }
+    }
+
     private static String applyPendingOverrides(
         String rawPending,
         String baseItemsJson,
@@ -404,7 +439,7 @@ public final class WidgetStorage {
             if (pendingArr.length() == 0) {
                 return baseItemsJson;
             }
-            Map<String, Boolean> overrideMap = new HashMap<>();
+            Map<String, PendingOverride> overrideMap = new HashMap<>();
             for (int i = 0; i < pendingArr.length(); i++) {
                 JSONObject tObj = pendingArr.optJSONObject(i);
                 if (tObj == null) continue;
@@ -413,7 +448,13 @@ public final class WidgetStorage {
                 }
                 String id = tObj.optString("id", "");
                 if (!id.isEmpty() && tObj.has("completed")) {
-                    overrideMap.put(id, tObj.optBoolean("completed", false));
+                    overrideMap.put(
+                        id,
+                        new PendingOverride(
+                            tObj.optBoolean("completed", false),
+                            tObj.optLong("updatedAt", 0L)
+                        )
+                    );
                 }
             }
             if (overrideMap.isEmpty()) {
@@ -424,9 +465,12 @@ public final class WidgetStorage {
                 JSONObject itemObj = incoming.optJSONObject(i);
                 if (itemObj == null) continue;
                 String itemId = itemObj.optString("id", "");
-                Boolean pendingCompleted = overrideMap.get(itemId);
-                if (pendingCompleted != null) {
-                    itemObj.put("completed", pendingCompleted);
+                PendingOverride pending = overrideMap.get(itemId);
+                if (pending != null) {
+                    itemObj.put("completed", pending.completed);
+                    if (pending.updatedAt > 0L) {
+                        itemObj.put("updatedAt", pending.updatedAt);
+                    }
                 }
             }
             return incoming.toString();
@@ -445,9 +489,10 @@ public final class WidgetStorage {
                 if (obj == null) continue;
                 String key = obj.optString("key", "");
                 if (key.isEmpty()) continue;
+                String label = obj.optString("label", "");
                 String color = obj.optString("color", "#F59E0B");
                 int order = obj.optInt("order", i);
-                map.put(key, new CategoryStyle(color, order));
+                map.put(key, new CategoryStyle(label, color, order));
             }
         } catch (Exception ignored) {
         }
@@ -515,6 +560,7 @@ public final class WidgetStorage {
         List<WidgetItemEntry> activeItems = new ArrayList<>();
         List<WidgetItemEntry> completedItems = new ArrayList<>();
         String effectiveListId = resolveEffectiveListId(context);
+        Map<String, CategoryStyle> catMap = getCategoryStylesMap(context);
         String raw = prefs(context).getString(KEY_ITEMS_JSON, "[]");
         try {
             JSONArray arr = new JSONArray(raw);
@@ -525,15 +571,29 @@ public final class WidgetStorage {
                 String listId = obj.optString("listId", "");
                 String name = obj.optString("name", "");
                 String quantity = obj.optString("quantity", "");
+                String categoryKey = obj.optString("categoryKey", "");
+                String categoryLabel = obj.optString("categoryLabel", "");
                 String colorHex = obj.optString("categoryColor", "#F59E0B");
                 boolean completed = obj.optBoolean("completed", false);
                 int categoryOrder = obj.optInt("categoryOrder", Integer.MAX_VALUE);
+                long updatedAt = obj.optLong("updatedAt", 0L);
                 if (id.isEmpty() || name.isEmpty()) continue;
                 if (!"ALL".equals(effectiveListId) && !effectiveListId.equals(listId)) {
                     continue;
                 }
                 if (completed && !settings.showCompleted) {
                     continue;
+                }
+                if (categoryKey.isEmpty()) {
+                    categoryKey = "cat_ord_" + categoryOrder;
+                }
+                if (categoryLabel.isEmpty()) {
+                    CategoryStyle style = catMap.get(categoryKey);
+                    if (style != null && style.label != null && !style.label.isEmpty()) {
+                        categoryLabel = style.label;
+                    } else {
+                        categoryLabel = getDefaultCategoryLabel(categoryKey);
+                    }
                 }
                 int dotColor;
                 try {
@@ -546,9 +606,12 @@ public final class WidgetStorage {
                     listId,
                     name,
                     quantity,
+                    categoryKey,
+                    categoryLabel,
                     dotColor,
                     completed,
-                    categoryOrder
+                    categoryOrder,
+                    updatedAt
                 );
                 if (completed) {
                     completedItems.add(entry);
@@ -560,10 +623,26 @@ public final class WidgetStorage {
         }
         Comparator<WidgetItemEntry> byCategoryOrder =
             (a, b) -> Integer.compare(a.categoryOrder, b.categoryOrder);
+        Comparator<WidgetItemEntry> byCompletedDesc = (a, b) -> {
+            int tsCmp = Long.compare(b.updatedAt, a.updatedAt);
+            if (tsCmp != 0) return tsCmp;
+            return Integer.compare(a.categoryOrder, b.categoryOrder);
+        };
         Collections.sort(activeItems, byCategoryOrder);
-        Collections.sort(completedItems, byCategoryOrder);
+        Collections.sort(completedItems, byCompletedDesc);
         activeItems.addAll(completedItems);
         return activeItems;
+    }
+
+    public static String getDefaultCategoryLabel(String categoryKey) {
+        if ("food".equals(categoryKey)) return "Продукти";
+        if ("chemistry".equals(categoryKey)) return "Хімія";
+        if ("clothes".equals(categoryKey)) return "Одяг";
+        if ("home".equals(categoryKey)) return "Дім";
+        if ("pharmacy".equals(categoryKey)) return "Аптека";
+        if ("kids".equals(categoryKey)) return "Діти";
+        if ("pets".equals(categoryKey)) return "Тварини";
+        return "Інше";
     }
 
     public static ProgressStats getProgressStats(Context context) {
@@ -605,6 +684,7 @@ public final class WidgetStorage {
         String matchedListId = "";
         boolean matchedInSub = true;
         boolean found = false;
+        long now = System.currentTimeMillis();
 
         try {
             JSONArray current = new JSONArray(rawItems);
@@ -616,6 +696,7 @@ public final class WidgetStorage {
                     matchedListId = obj.optString("listId", "");
                     matchedInSub = obj.optBoolean("inSub", true);
                     obj.put("completed", nextCompletedState);
+                    obj.put("updatedAt", now);
                     found = true;
                 }
                 nextItems.put(obj);
@@ -627,7 +708,6 @@ public final class WidgetStorage {
             return;
         }
 
-        long now = System.currentTimeMillis();
         String rawToggles = sp.getString(KEY_PENDING_TOGGLES_JSON, "[]");
         JSONArray nextToggles = new JSONArray();
         try {

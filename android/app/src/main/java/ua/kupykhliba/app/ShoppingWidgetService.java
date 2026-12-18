@@ -50,6 +50,62 @@ public class ShoppingWidgetService extends RemoteViewsService {
             return items.size();
         }
 
+        private String groupKeyFor(WidgetStorage.WidgetItemEntry entry) {
+            if (entry.completed) {
+                return "__completed__";
+            }
+            return (entry.categoryKey != null && !entry.categoryKey.isEmpty())
+                ? entry.categoryKey
+                : ("ord_" + entry.categoryOrder);
+        }
+
+        private int selectFrameDrawable(
+            boolean isDone,
+            boolean isDark,
+            boolean isFirstInGroup,
+            boolean isLastInGroup
+        ) {
+            if (isDone) {
+                if (isFirstInGroup && isLastInGroup) {
+                    return isDark
+                        ? R.drawable.widget_group_done_single_dark
+                        : R.drawable.widget_group_done_single_light;
+                }
+                if (isFirstInGroup) {
+                    return isDark
+                        ? R.drawable.widget_group_done_top_dark
+                        : R.drawable.widget_group_done_top_light;
+                }
+                if (isLastInGroup) {
+                    return isDark
+                        ? R.drawable.widget_group_done_bottom_dark
+                        : R.drawable.widget_group_done_bottom_light;
+                }
+                return isDark
+                    ? R.drawable.widget_group_done_middle_dark
+                    : R.drawable.widget_group_done_middle_light;
+            } else {
+                if (isFirstInGroup && isLastInGroup) {
+                    return isDark
+                        ? R.drawable.widget_group_single_dark
+                        : R.drawable.widget_group_single_light;
+                }
+                if (isFirstInGroup) {
+                    return isDark
+                        ? R.drawable.widget_group_top_dark
+                        : R.drawable.widget_group_top_light;
+                }
+                if (isLastInGroup) {
+                    return isDark
+                        ? R.drawable.widget_group_bottom_dark
+                        : R.drawable.widget_group_bottom_light;
+                }
+                return isDark
+                    ? R.drawable.widget_group_middle_dark
+                    : R.drawable.widget_group_middle_light;
+            }
+        }
+
         @Override
         public RemoteViews getViewAt(int position) {
             if (position < 0 || position >= items.size()) {
@@ -58,15 +114,61 @@ public class ShoppingWidgetService extends RemoteViewsService {
             WidgetStorage.WidgetItemEntry entry = items.get(position);
             boolean isDark = "dark".equals(settings.theme);
 
+            String curGroup = groupKeyFor(entry);
+            String prevGroup = position > 0 ? groupKeyFor(items.get(position - 1)) : null;
+            String nextGroup = position + 1 < items.size() ? groupKeyFor(items.get(position + 1)) : null;
+
+            boolean isFirstInGroup = !curGroup.equals(prevGroup);
+            boolean isLastInGroup = !curGroup.equals(nextGroup);
+
             RemoteViews row = new RemoteViews(context.getPackageName(), R.layout.shopping_widget_item);
+
+            float density = context.getResources().getDisplayMetrics().density;
+            int topGapPx = (position > 0 && isFirstInGroup) ? Math.round(6f * density) : 0;
+            row.setViewPadding(R.id.widget_item_outer, 0, topGapPx, 0, 0);
+
+            int frameDrawable = selectFrameDrawable(
+                entry.completed,
+                isDark,
+                isFirstInGroup,
+                isLastInGroup
+            );
+            row.setInt(R.id.widget_item_box, "setBackgroundResource", frameDrawable);
+
+            if (isFirstInGroup) {
+                row.setViewVisibility(R.id.widget_section_header, View.VISIBLE);
+                row.setViewVisibility(R.id.widget_item_divider, View.GONE);
+                if (entry.completed) {
+                    row.setViewVisibility(R.id.widget_section_dot, View.GONE);
+                    row.setTextViewText(R.id.widget_section_title, "Куплено");
+                    row.setTextColor(
+                        R.id.widget_section_title,
+                        isDark ? Color.parseColor("#A8A29E") : Color.parseColor("#78716C")
+                    );
+                } else {
+                    row.setViewVisibility(R.id.widget_section_dot, View.VISIBLE);
+                    row.setInt(R.id.widget_section_dot, "setColorFilter", entry.dotColor);
+                    String label = (entry.categoryLabel != null && !entry.categoryLabel.isEmpty())
+                        ? entry.categoryLabel
+                        : "Інше";
+                    row.setTextViewText(R.id.widget_section_title, label);
+                    row.setTextColor(
+                        R.id.widget_section_title,
+                        isDark ? Color.parseColor("#A8A29E") : Color.parseColor("#78716C")
+                    );
+                }
+            } else {
+                row.setViewVisibility(R.id.widget_section_header, View.GONE);
+                row.setViewVisibility(R.id.widget_item_divider, View.VISIBLE);
+                row.setInt(
+                    R.id.widget_item_divider,
+                    "setBackgroundColor",
+                    isDark ? Color.parseColor("#1FFFFFFF") : Color.parseColor("#1A78716C")
+                );
+            }
 
             if (entry.completed) {
                 row.setImageViewResource(R.id.widget_item_check, R.drawable.widget_checkbox_checked);
-                row.setInt(
-                    R.id.widget_item_row,
-                    "setBackgroundColor",
-                    isDark ? Color.parseColor("#3357534E") : Color.parseColor("#2978716C")
-                );
 
                 SpannableString struckName = new SpannableString(entry.name);
                 struckName.setSpan(
@@ -87,7 +189,6 @@ public class ShoppingWidgetService extends RemoteViewsService {
                 );
             } else {
                 row.setImageViewResource(R.id.widget_item_check, R.drawable.widget_checkbox);
-                row.setInt(R.id.widget_item_row, "setBackgroundColor", Color.TRANSPARENT);
                 row.setTextViewText(R.id.widget_item_name, entry.name);
                 row.setTextColor(
                     R.id.widget_item_name,

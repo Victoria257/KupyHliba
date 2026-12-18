@@ -10,14 +10,18 @@ import java.net.HttpURLConnection;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
+import java.util.Date;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.TimeZone;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
@@ -165,15 +169,22 @@ public final class WidgetFirebaseSync {
                 }
             }
 
-            // 4. Sort active items first, then by category order (matching App.tsx)
+            // 4. Sort active items by category order, and completed items newest-first
             List<JSONObject> itemList = new ArrayList<>(mergedItems.values());
             Collections.sort(itemList, new Comparator<JSONObject>() {
                 @Override
                 public int compare(JSONObject a, JSONObject b) {
-                    int compA = a.optBoolean("completed", false) ? 1 : 0;
-                    int compB = b.optBoolean("completed", false) ? 1 : 0;
-                    if (compA != compB) {
-                        return Integer.compare(compA, compB);
+                    boolean aDone = a.optBoolean("completed", false);
+                    boolean bDone = b.optBoolean("completed", false);
+                    if (aDone != bDone) {
+                        return Boolean.compare(aDone, bDone);
+                    }
+                    if (aDone) {
+                        int tsCmp = Long.compare(
+                            b.optLong("updatedAt", 0L),
+                            a.optLong("updatedAt", 0L)
+                        );
+                        if (tsCmp != 0) return tsCmp;
                     }
                     return Integer.compare(
                         a.optInt("categoryOrder", Integer.MAX_VALUE),
@@ -218,9 +229,20 @@ public final class WidgetFirebaseSync {
         String category = getStringField(fields, "category", "food");
         boolean completed = getBoolField(fields, "completed", false);
 
+        long updatedAt = getTimestampFieldMs(fields, "updatedAt");
+        if (updatedAt <= 0L) {
+            updatedAt = parseIsoTimestampMs(doc.optString("updateTime", ""));
+        }
+        if (updatedAt <= 0L) {
+            updatedAt = getTimestampFieldMs(fields, "createdAt");
+        }
+
         WidgetStorage.CategoryStyle style = catMap.get(category);
         String colorHex = style != null ? style.colorHex : "#F59E0B";
         int order = style != null ? style.order : Integer.MAX_VALUE;
+        String categoryLabel = (style != null && style.label != null && !style.label.isEmpty())
+            ? style.label
+            : WidgetStorage.getDefaultCategoryLabel(category);
 
         try {
             JSONObject item = new JSONObject();
@@ -229,8 +251,11 @@ public final class WidgetFirebaseSync {
             item.put("name", name);
             item.put("quantity", quantity);
             item.put("completed", completed);
+            item.put("categoryKey", category);
+            item.put("categoryLabel", categoryLabel);
             item.put("categoryColor", colorHex);
             item.put("categoryOrder", order);
+            item.put("updatedAt", updatedAt);
             item.put("inSub", inSub);
             return item;
         } catch (Exception e) {
@@ -546,6 +571,47 @@ public final class WidgetFirebaseSync {
         JSONObject f = fields.optJSONObject(key);
         if (f == null) return fallback;
         return f.optBoolean("booleanValue", fallback);
+    }
+
+    private static long getTimestampFieldMs(JSONObject fields, String key) {
+        JSONObject f = fields.optJSONObject(key);
+        if (f == null) return 0L;
+        String ts = f.optString("timestampValue", "");
+        return parseIsoTimestampMs(ts);
+    }
+
+    private static long parseIsoTimestampMs(String iso) {
+        if (iso == null || iso.isEmpty()) return 0L;
+        try {
+            String clean = iso.trim();
+            int dotIdx = clean.indexOf('.');
+            long millis = 0L;
+            if (dotIdx >= 0) {
+                int endFrac = dotIdx + 1;
+                while (endFrac < clean.length() && Character.isDigit(clean.charAt(endFrac))) {
+                    endFrac++;
+                }
+                String frac = clean.substring(dotIdx + 1, endFrac);
+                if (!frac.isEmpty()) {
+                    while (frac.length() < 3) {
+                        frac = frac + "0";
+                    }
+                    millis = Long.parseLong(frac.substring(0, 3));
+                }
+                clean = clean.substring(0, dotIdx) + clean.substring(endFrac);
+            }
+            if (clean.endsWith("Z")) {
+                clean = clean.substring(0, clean.length() - 1);
+            } else if (clean.length() > 19) {
+                clean = clean.substring(0, 19);
+            }
+            SimpleDateFormat sdf = new SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US);
+            sdf.setTimeZone(TimeZone.getTimeZone("UTC"));
+            Date parsed = sdf.parse(clean);
+            return parsed != null ? (parsed.getTime() + millis) : 0L;
+        } catch (Exception e) {
+            return 0L;
+        }
     }
 
     private static String readAll(InputStream is) {

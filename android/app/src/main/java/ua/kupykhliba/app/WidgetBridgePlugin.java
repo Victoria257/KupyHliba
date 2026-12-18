@@ -115,10 +115,13 @@ public class WidgetBridgePlugin extends Plugin {
             ? WidgetStorage.consumePendingToggles(context)
             : new JSONArray();
         boolean openAddProduct = context != null && WidgetStorage.consumePendingOpenAdd(context);
+        boolean openWidgetSettings =
+            context != null && WidgetStorage.consumePendingOpenWidgetSettings(context);
 
         JSObject ret = new JSObject();
         ret.put("toggles", toggles);
         ret.put("openAddProduct", openAddProduct);
+        ret.put("openWidgetSettings", openWidgetSettings);
         call.resolve(ret);
     }
 }

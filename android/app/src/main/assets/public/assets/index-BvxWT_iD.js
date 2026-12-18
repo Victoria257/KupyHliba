@@ -56132,11 +56132,21 @@ var CatalogSection = ({ listType, catalog, categories = CATEGORIES, onAddCatalog
 	});
 };
 // src/components/FamilySection.tsx
-var FamilySection = ({ lists, categories, onUpdateCategories, onJoinListByCode, onOpenListSettings, widgetSettings, onUpdateWidgetSettings, resetSignal = 0 }) => {
-	const [activeSubSection, setActiveSubSection] = (0, import_react.useState)(null);
+var FamilySection = ({ lists, categories, onUpdateCategories, onJoinListByCode, onOpenListSettings, widgetSettings, onUpdateWidgetSettings, resetSignal = 0, initialSubSection = null, openWidgetSignal = 0, onClearInitialSubSection }) => {
+	const [activeSubSection, setActiveSubSection] = (0, import_react.useState)(initialSubSection);
 	(0, import_react.useEffect)(() => {
 		if (resetSignal > 0) setActiveSubSection(null);
 	}, [resetSignal]);
+	(0, import_react.useEffect)(() => {
+		if (openWidgetSignal > 0) {
+			setActiveSubSection("widget");
+			onClearInitialSubSection?.();
+			window.scrollTo({
+				top: 0,
+				behavior: "smooth"
+			});
+		}
+	}, [openWidgetSignal, onClearInitialSubSection]);
 	const openSubSection = (sub) => {
 		setActiveSubSection(sub);
 		window.scrollTo({
@@ -56392,7 +56402,10 @@ var FamilySection = ({ lists, categories, onUpdateCategories, onJoinListByCode, 
 				className: "flex items-center gap-3",
 				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 					type: "button",
-					onClick: () => setActiveSubSection(null),
+					onClick: () => {
+						setActiveSubSection(null);
+						onClearInitialSubSection?.();
+					},
 					className: "min-h-[44px] px-3.5 rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-800 hover:bg-stone-100 dark:hover:bg-stone-800 text-xs sm:text-sm font-semibold text-stone-700 dark:text-stone-200 flex items-center gap-1.5 transition-colors shrink-0",
 					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ChevronLeft, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Назад" })]
 				}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h2", {
@@ -56644,22 +56657,283 @@ var FamilySection = ({ lists, categories, onUpdateCategories, onJoinListByCode, 
 				})]
 			}),
 			activeSubSection === "widget" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-				className: "bg-white dark:bg-stone-900 rounded-3xl border border-stone-200 dark:border-stone-800 p-4 sm:p-6 space-y-4",
-				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "flex items-start gap-2.5",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Smartphone, { className: "w-5 h-5 text-amber-600 shrink-0 mt-0.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "min-w-0",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
-							className: "text-base font-bold text-stone-900 dark:text-stone-100",
-							children: "Віджет на робочий стіл"
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-							className: "text-xs text-stone-500 dark:text-stone-400 mt-0.5",
-							children: "Додайте віджет «КупиХліба» на головний екран телефону. Його можна вільно розтягувати пальцями до будь-якого розміру, налаштовувати прозорість та шрифт."
+				className: "bg-white dark:bg-stone-900 rounded-3xl border border-stone-200 dark:border-stone-800 p-4 sm:p-6 space-y-5",
+				children: [
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex items-start gap-2.5",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Smartphone, { className: "w-5 h-5 text-amber-600 shrink-0 mt-0.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "min-w-0",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+								className: "text-base font-bold text-stone-900 dark:text-stone-100",
+								children: "Віджет на робочий стіл"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+								className: "text-xs text-stone-500 dark:text-stone-400 mt-0.5",
+								children: "Додайте віджет «КупиХліба» на головний екран телефону. Його можна вільно розтягувати пальцями до будь-якого розміру, налаштовувати прозорість та шрифт."
+							})]
 						})]
-					})]
-				}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "grid grid-cols-1 md:grid-cols-2 gap-4 items-start",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "space-y-2",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+							className: "block text-xs font-semibold text-stone-600 dark:text-stone-400",
+							children: "Зразок віджету:"
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+							className: "rounded-3xl p-3.5 sm:p-5 bg-gradient-to-br from-amber-200/70 via-stone-200/60 to-emerald-200/60 dark:from-stone-800 dark:via-amber-950/50 dark:to-stone-900 border border-stone-200/80 dark:border-stone-700",
+							children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "max-w-md mx-auto rounded-[22px] border border-stone-500/20 shadow-sm overflow-hidden transition-all",
+								style: {
+									fontFamily: "Roboto, \"Noto Sans\", \"Segoe UI\", Arial, sans-serif",
+									backgroundColor: widgetSettings.theme === "dark" ? `rgba(28, 25, 23, ${widgetSettings.opacity / 100})` : `rgba(252, 251, 248, ${widgetSettings.opacity / 100})`,
+									color: widgetSettings.theme === "dark" ? "#F5F5F4" : "#1C1917"
+								},
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "p-3 space-y-2",
+									children: [
+										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "flex items-center justify-between gap-2",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+												className: "flex items-center gap-2 min-w-0",
+												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+													src: "/pwa-192x192.png",
+													alt: "КупиХліба",
+													className: "w-9 h-9 rounded-xl object-cover shrink-0"
+												}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+													className: "min-w-0",
+													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+														className: "font-bold leading-tight truncate",
+														style: { fontSize: `${Math.max(14, Math.min(20, widgetSettings.fontSizeSp + 1))}px` },
+														children: "КупиХліба"
+													}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+														className: "truncate",
+														style: {
+															fontSize: "11px",
+															fontWeight: 400,
+															color: widgetSettings.theme === "dark" ? "#A8A29E" : "#78716C"
+														},
+														children: "Списки покупок"
+													})]
+												})]
+											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: `w-9 h-9 rounded-xl flex items-center justify-center shrink-0 ${widgetSettings.theme === "dark" ? "bg-stone-800 text-stone-300" : "bg-stone-200/80 text-stone-600"}`,
+												children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Settings, { className: "w-4 h-4" })
+											})]
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "flex items-center justify-between gap-2 pb-2 border-b border-stone-500/15",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+												className: `px-2.5 py-1.5 rounded-xl border font-bold flex items-center gap-1.5 min-w-0 truncate ${widgetSettings.theme === "dark" ? "bg-stone-800/90 border-stone-700" : "bg-[#F3ECE0] border-[#E2D6C3]"}`,
+												style: { fontSize: "13px" },
+												children: [
+													/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Users, { className: "w-3.5 h-3.5 opacity-70 shrink-0" }),
+													/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+														className: "truncate",
+														children: "Родина"
+													}),
+													/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+														className: "opacity-60",
+														children: "▾"
+													})
+												]
+											}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+												className: "flex items-center gap-1.5 shrink-0",
+												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+													className: "w-8 h-8 rounded-full border-[2.5px] border-emerald-600 font-bold flex items-center justify-center",
+													style: {
+														fontSize: "9px",
+														fontVariantNumeric: "tabular-nums",
+														color: widgetSettings.theme === "dark" ? "#4ADE80" : "#15803D"
+													},
+													children: "25%"
+												}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+													className: "font-bold",
+													style: {
+														fontSize: "11px",
+														fontVariantNumeric: "tabular-nums"
+													},
+													children: "1 з 4 куплено"
+												})]
+											})]
+										}),
+										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "space-y-1.5",
+											children: [
+												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+													className: "rounded-xl border overflow-hidden",
+													style: {
+														borderColor: widgetSettings.theme === "dark" ? "rgba(168, 162, 158, 0.25)" : "rgba(120, 113, 108, 0.22)",
+														backgroundColor: widgetSettings.theme === "dark" ? "rgba(255, 255, 255, 0.04)" : "rgba(255, 255, 255, 0.45)"
+													},
+													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+														className: "px-2.5 pt-1.5 pb-0.5 flex items-center gap-1.5 font-bold",
+														style: {
+															fontSize: "10px",
+															color: widgetSettings.theme === "dark" ? "#A8A29E" : "#78716C"
+														},
+														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+															className: "w-1.5 h-1.5 rounded-full shrink-0",
+															style: { backgroundColor: "#F59E0B" }
+														}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+															className: "truncate",
+															children: "Продукти"
+														})]
+													}), [{
+														name: "Хліб на заквасці",
+														qty: "1 шт"
+													}, {
+														name: "Масло 82.5%",
+														qty: "2 пач"
+													}].map((sample, idx) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+														className: `flex items-center justify-between gap-2 px-2 py-1.5 ${idx > 0 ? widgetSettings.theme === "dark" ? "border-t border-white/10" : "border-t border-stone-500/10" : ""}`,
+														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+															className: "flex items-center gap-2 min-w-0",
+															children: [
+																/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: "w-4 h-4 rounded-sm border border-stone-400/80 shrink-0" }),
+																/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																	className: "w-2 h-2 rounded-full shrink-0",
+																	style: { backgroundColor: "#F59E0B" }
+																}),
+																/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																	className: "font-normal truncate",
+																	style: { fontSize: `${widgetSettings.fontSizeSp}px` },
+																	children: sample.name
+																})
+															]
+														}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+															className: "font-normal shrink-0",
+															style: {
+																fontSize: `${Math.max(10, widgetSettings.fontSizeSp - 2)}px`,
+																color: widgetSettings.theme === "dark" ? "#D6D3D1" : "#57534E"
+															},
+															children: sample.qty
+														})]
+													}, sample.name))]
+												}),
+												/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+													className: "rounded-xl border overflow-hidden",
+													style: {
+														borderColor: widgetSettings.theme === "dark" ? "rgba(168, 162, 158, 0.25)" : "rgba(120, 113, 108, 0.22)",
+														backgroundColor: widgetSettings.theme === "dark" ? "rgba(255, 255, 255, 0.04)" : "rgba(255, 255, 255, 0.45)"
+													},
+													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+														className: "px-2.5 pt-1.5 pb-0.5 flex items-center gap-1.5 font-bold",
+														style: {
+															fontSize: "10px",
+															color: widgetSettings.theme === "dark" ? "#A8A29E" : "#78716C"
+														},
+														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+															className: "w-1.5 h-1.5 rounded-full shrink-0",
+															style: { backgroundColor: "#0EA5E9" }
+														}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+															className: "truncate",
+															children: "Хімія"
+														})]
+													}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+														className: "flex items-center justify-between gap-2 px-2 py-1.5",
+														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+															className: "flex items-center gap-2 min-w-0",
+															children: [
+																/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: "w-4 h-4 rounded-sm border border-stone-400/80 shrink-0" }),
+																/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																	className: "w-2 h-2 rounded-full shrink-0",
+																	style: { backgroundColor: "#0EA5E9" }
+																}),
+																/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																	className: "font-normal truncate",
+																	style: { fontSize: `${widgetSettings.fontSizeSp}px` },
+																	children: "Губки для посуду"
+																})
+															]
+														}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+															className: "font-normal shrink-0",
+															style: {
+																fontSize: `${Math.max(10, widgetSettings.fontSizeSp - 2)}px`,
+																color: widgetSettings.theme === "dark" ? "#D6D3D1" : "#57534E"
+															},
+															children: "1 уп"
+														})]
+													})]
+												}),
+												widgetSettings.showCompleted && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+													className: "rounded-xl border overflow-hidden",
+													style: {
+														borderColor: widgetSettings.theme === "dark" ? "rgba(168, 162, 158, 0.2)" : "rgba(120, 113, 108, 0.22)",
+														backgroundColor: widgetSettings.theme === "dark" ? "rgba(87, 83, 78, 0.28)" : "rgba(120, 113, 108, 0.14)"
+													},
+													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+														className: "px-2.5 pt-1.5 pb-0.5 font-bold",
+														style: {
+															fontSize: "10px",
+															color: widgetSettings.theme === "dark" ? "#A8A29E" : "#78716C"
+														},
+														children: "Куплено"
+													}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+														className: "flex items-center justify-between gap-2 px-2 py-1.5",
+														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+															className: "flex items-center gap-2 min-w-0",
+															children: [
+																/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																	className: "w-4 h-4 rounded-sm bg-emerald-600 text-white flex items-center justify-center shrink-0",
+																	children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-3 h-3" })
+																}),
+																/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																	className: "w-2 h-2 rounded-full shrink-0",
+																	style: { backgroundColor: "#A8A29E" }
+																}),
+																/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																	className: "font-normal line-through truncate",
+																	style: {
+																		fontSize: `${widgetSettings.fontSizeSp}px`,
+																		color: widgetSettings.theme === "dark" ? "#A8A29E" : "#78716C"
+																	},
+																	children: "Молоко"
+																})
+															]
+														}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+															className: "font-normal line-through shrink-0",
+															style: {
+																fontSize: `${Math.max(10, widgetSettings.fontSizeSp - 2)}px`,
+																color: widgetSettings.theme === "dark" ? "#A8A29E" : "#78716C"
+															},
+															children: "1 л"
+														})]
+													})]
+												})
+											]
+										})
+									]
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "px-3 py-2 space-y-1 border-t border-stone-500/15",
+									style: { backgroundColor: widgetSettings.theme === "dark" ? `rgba(38, 35, 32, ${widgetSettings.opacity / 100})` : `rgba(244, 237, 225, ${widgetSettings.opacity / 100})` },
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "flex items-center justify-between gap-2",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-amber-600 text-white font-bold",
+											style: { fontSize: "13px" },
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Plus, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Додати товар" })]
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: `w-8 h-8 rounded-xl flex items-center justify-center shrink-0 ${widgetSettings.theme === "dark" ? "bg-stone-800 text-stone-300" : "bg-white/80 border border-stone-300/70 text-stone-600"}`,
+											children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(RefreshCw, { className: "w-3.5 h-3.5" })
+										})]
+									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "flex items-center justify-between gap-2",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "font-bold opacity-85",
+											style: { fontSize: "12px" },
+											children: "Усі списки →"
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "font-normal opacity-65",
+											style: {
+												fontSize: "10px",
+												fontVariantNumeric: "tabular-nums"
+											},
+											children: "Оновлено 12:30"
+										})]
+									})]
+								})]
+							})
+						})]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: "space-y-4",
 						children: [
 							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -56804,147 +57078,8 @@ var FamilySection = ({ lists, categories, onUpdateCategories, onJoinListByCode, 
 								})]
 							})
 						]
-					}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "space-y-2",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-							className: "block text-xs font-semibold text-stone-600 dark:text-stone-400",
-							children: "Попередній перегляд віджета:"
-						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-							className: "rounded-3xl p-4 bg-gradient-to-br from-amber-200/70 via-stone-200/60 to-emerald-200/60 dark:from-stone-800 dark:via-amber-950/50 dark:to-stone-900 border border-stone-200/80 dark:border-stone-700",
-							children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "rounded-2xl border border-black/10 shadow-sm overflow-hidden transition-all",
-								style: {
-									backgroundColor: widgetSettings.theme === "dark" ? `rgba(28, 25, 23, ${widgetSettings.opacity / 100})` : `rgba(252, 251, 248, ${widgetSettings.opacity / 100})`,
-									color: widgetSettings.theme === "dark" ? "#F5F5F4" : "#1C1917"
-								},
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "p-3.5 space-y-2.5",
-									children: [
-										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-											className: "flex items-center justify-between gap-2",
-											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-												className: "flex items-center gap-2 min-w-0",
-												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
-													src: "/pwa-192x192.png",
-													alt: "КупиХліба",
-													className: "w-8 h-8 rounded-lg object-cover shrink-0"
-												}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-													className: "min-w-0",
-													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-														className: "font-bold leading-tight truncate",
-														style: { fontSize: `${Math.min(20, widgetSettings.fontSizeSp + 1)}px` },
-														children: "КупиХліба"
-													}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-														className: "text-[10px] opacity-65 truncate",
-														children: "Списки покупок"
-													})]
-												})]
-											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-												className: `w-7 h-7 rounded-xl flex items-center justify-center shrink-0 ${widgetSettings.theme === "dark" ? "bg-stone-800 text-stone-300" : "bg-stone-200/80 text-stone-600"}`,
-												children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Settings, { className: "w-3.5 h-3.5" })
-											})]
-										}),
-										/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-											className: "flex items-center justify-between gap-2 pb-2 border-b border-current/10",
-											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-												className: `px-2.5 py-1 rounded-xl border text-xs font-bold flex items-center gap-1.5 min-w-0 truncate ${widgetSettings.theme === "dark" ? "bg-stone-800/90 border-stone-700" : "bg-white/95 border-stone-300/80"}`,
-												children: [
-													/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Users, { className: "w-3.5 h-3.5 opacity-70 shrink-0" }),
-													/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-														className: "truncate",
-														children: "Родина"
-													}),
-													/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-														className: "opacity-60",
-														children: "▾"
-													})
-												]
-											}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-												className: "flex items-center gap-1.5 shrink-0",
-												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-													className: "w-6 h-6 rounded-full border-2 border-emerald-600 text-[9px] font-bold text-emerald-700 dark:text-emerald-400 flex items-center justify-center tabular-nums",
-													children: "33%"
-												}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-													className: "text-[11px] font-bold tabular-nums",
-													children: "1 з 3 куплено"
-												})]
-											})]
-										}),
-										/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-											className: "space-y-1.5",
-											children: [
-												{
-													name: "Хліб на заквасці",
-													qty: "1 шт",
-													dot: "#F59E0B",
-													done: false
-												},
-												{
-													name: "Масло 82.5%",
-													qty: "2 пач",
-													dot: "#F59E0B",
-													done: false
-												},
-												...widgetSettings.showCompleted ? [{
-													name: "Губки для посуду",
-													qty: "1 уп",
-													dot: "#0EA5E9",
-													done: true
-												}] : []
-											].map((sample) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-												className: `flex items-center justify-between gap-2 rounded-lg px-1.5 py-1 ${sample.done ? "bg-stone-500/15 opacity-70" : ""}`,
-												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-													className: "flex items-center gap-2 min-w-0",
-													children: [
-														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-															className: `w-4 h-4 rounded-sm flex items-center justify-center shrink-0 ${sample.done ? "bg-emerald-600 text-white" : "border border-stone-400/80"}`,
-															children: sample.done && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-3 h-3" })
-														}),
-														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-															className: "w-2 h-2 rounded-full shrink-0",
-															style: { backgroundColor: sample.done ? "#A8A29E" : sample.dot }
-														}),
-														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-															className: `font-medium truncate ${sample.done ? "line-through" : ""}`,
-															style: { fontSize: `${widgetSettings.fontSizeSp}px` },
-															children: sample.name
-														})
-													]
-												}), sample.qty && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-													className: `opacity-75 shrink-0 ${sample.done ? "line-through" : ""}`,
-													style: { fontSize: `${Math.max(10, widgetSettings.fontSizeSp - 2)}px` },
-													children: sample.qty
-												})]
-											}, sample.name))
-										})
-									]
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "px-3.5 py-2.5 space-y-1.5 border-t border-current/10",
-									style: { backgroundColor: widgetSettings.theme === "dark" ? `rgba(38, 35, 32, ${widgetSettings.opacity / 100})` : `rgba(244, 237, 225, ${widgetSettings.opacity / 100})` },
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-										className: "flex items-center justify-between gap-2",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-											className: "inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-600 text-white text-xs font-bold",
-											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Plus, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Додати товар" })]
-										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-											className: `w-7 h-7 rounded-xl flex items-center justify-center shrink-0 ${widgetSettings.theme === "dark" ? "bg-stone-800 text-stone-300" : "bg-white/80 border border-stone-300/70 text-stone-600"}`,
-											children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(RefreshCw, { className: "w-3.5 h-3.5" })
-										})]
-									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-										className: "flex items-center justify-between gap-2",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-											className: "text-[11px] font-bold opacity-80",
-											children: "Усі списки →"
-										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-											className: "text-[10px] opacity-65 tabular-nums",
-											children: "Оновлено 12:30"
-										})]
-									})]
-								})]
-							})
-						})]
-					})]
-				})]
+					})
+				]
 			})
 		] }), confirmDeleteCat && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 			className: "fixed inset-0 z-[70] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overscroll-contain",
@@ -57207,13 +57342,29 @@ function saveCachedCloudState(uid, state) {
 function makeId(prefix) {
 	return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 }
+function extractUpdatedAtMs(val) {
+	if (typeof val === "number" && Number.isFinite(val)) return val;
+	if (val && typeof val === "object") {
+		const ts = val;
+		if (typeof ts.toMillis === "function") return ts.toMillis();
+		if (typeof ts.seconds === "number") return ts.seconds * 1e3 + Math.round((ts.nanoseconds || 0) / 1e6);
+	}
+	if (typeof val === "string") {
+		const parsed = Date.parse(val);
+		if (Number.isFinite(parsed)) return parsed;
+	}
+	return 0;
+}
 function App() {
 	const { isInstallable, install } = usePWAInstall();
 	const [user, setUser] = (0, import_react.useState)(null);
 	const [authReady, setAuthReady] = (0, import_react.useState)(false);
 	const [activeSection, setActiveSection] = (0, import_react.useState)("lists");
 	const [settingsResetTick, setSettingsResetTick] = (0, import_react.useState)(0);
+	const [widgetSettingsOpenTick, setWidgetSettingsOpenTick] = (0, import_react.useState)(0);
+	const [initialSettingsSubSection, setInitialSettingsSubSection] = (0, import_react.useState)(null);
 	const openSettingsSection = () => {
+		setInitialSettingsSubSection(null);
 		if (activeSection === "settings") setSettingsResetTick((t) => t + 1);
 		else setActiveSection("settings");
 	};
@@ -57414,7 +57565,8 @@ function App() {
 		}, (err) => handleFirestoreError(err, OperationType.LIST, "lists"));
 		const unsubLegacyItems = onSnapshot(query(collection(db, "items"), where("memberIds", "array-contains", uid), limit(200)), (snap) => {
 			const loaded = snap.docs.map((d) => {
-				const data = d.data();
+				const data = d.data({ serverTimestamps: "estimate" });
+				const updatedAt = extractUpdatedAtMs(data.updatedAt) || extractUpdatedAtMs(data.createdAt) || 0;
 				return {
 					id: d.id,
 					listId: data.listId,
@@ -57429,7 +57581,8 @@ function App() {
 					priceMode: data.priceMode || "none",
 					priceExact: Number(data.priceExact) || 0,
 					priceMin: Number(data.priceMin) || 0,
-					priceMax: Number(data.priceMax) || 0
+					priceMax: Number(data.priceMax) || 0,
+					updatedAt
 				};
 			});
 			setLegacyItems(loaded);
@@ -57482,7 +57635,8 @@ function App() {
 		const unsubs = activeIds.map((listId) => {
 			return onSnapshot(query(collection(db, "lists", listId, "items"), limit(500)), (snap) => {
 				const loaded = snap.docs.map((d) => {
-					const data = d.data();
+					const data = d.data({ serverTimestamps: "estimate" });
+					const updatedAt = extractUpdatedAtMs(data.updatedAt) || extractUpdatedAtMs(data.createdAt) || 0;
 					return {
 						id: d.id,
 						listId: data.listId || listId,
@@ -57497,7 +57651,8 @@ function App() {
 						priceMode: data.priceMode || "none",
 						priceExact: Number(data.priceExact) || 0,
 						priceMin: Number(data.priceMin) || 0,
-						priceMax: Number(data.priceMax) || 0
+						priceMax: Number(data.priceMax) || 0,
+						updatedAt
 					};
 				});
 				setSubItemsByList((prev) => ({
@@ -57650,7 +57805,8 @@ function App() {
 			for (const { listId, snap } of subResults) {
 				nextLoadedSub[listId] = true;
 				nextSubMap[listId] = snap.docs.map((d) => {
-					const data = d.data();
+					const data = d.data({ serverTimestamps: "estimate" });
+					const updatedAt = extractUpdatedAtMs(data.updatedAt) || extractUpdatedAtMs(data.createdAt) || 0;
 					return {
 						id: d.id,
 						listId: data.listId || listId,
@@ -57665,7 +57821,8 @@ function App() {
 						priceMode: data.priceMode || "none",
 						priceExact: Number(data.priceExact) || 0,
 						priceMin: Number(data.priceMin) || 0,
-						priceMax: Number(data.priceMax) || 0
+						priceMax: Number(data.priceMax) || 0,
+						updatedAt
 					};
 				});
 			}
@@ -57678,7 +57835,8 @@ function App() {
 				...nextLoadedSub
 			}));
 			setLegacyItems(legacySnap.docs.map((d) => {
-				const data = d.data();
+				const data = d.data({ serverTimestamps: "estimate" });
+				const updatedAt = extractUpdatedAtMs(data.updatedAt) || extractUpdatedAtMs(data.createdAt) || 0;
 				return {
 					id: d.id,
 					listId: data.listId,
@@ -57693,7 +57851,8 @@ function App() {
 					priceMode: data.priceMode || "none",
 					priceExact: Number(data.priceExact) || 0,
 					priceMin: Number(data.priceMin) || 0,
-					priceMax: Number(data.priceMax) || 0
+					priceMax: Number(data.priceMax) || 0,
+					updatedAt
 				};
 			}));
 			setLegacyItemsLoaded(true);
@@ -57794,7 +57953,7 @@ function App() {
 		return items.filter((i) => i.listId === selectedListId);
 	}, [items, selectedListId]);
 	const activeVisibleItems = (0, import_react.useMemo)(() => visibleItems.filter((i) => !i.completed), [visibleItems]);
-	const completedVisibleItems = (0, import_react.useMemo)(() => visibleItems.filter((i) => i.completed), [visibleItems]);
+	const completedVisibleItems = (0, import_react.useMemo)(() => visibleItems.filter((i) => i.completed).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)), [visibleItems]);
 	const purchasedItemsInView = completedVisibleItems;
 	const budgetSummary = (0, import_react.useMemo)(() => {
 		let minTotal = 0;
@@ -57855,17 +58014,25 @@ function App() {
 		const sortedItemsPayload = [...items].sort((a, b) => {
 			const completedDiff = Number(a.completed) - Number(b.completed);
 			if (completedDiff !== 0) return completedDiff;
+			if (a.completed && b.completed) {
+				const tsDiff = (b.updatedAt || 0) - (a.updatedAt || 0);
+				if (tsDiff !== 0) return tsDiff;
+			}
 			return (catOrderByKey.get(a.category) ?? allCategoriesForWidget.length) - (catOrderByKey.get(b.category) ?? allCategoriesForWidget.length);
 		}).slice(0, 250).map((i) => {
 			const inSub = (subItemsByList[i.listId] || []).some((sub) => sub.id === i.id) || !legacyIdsSet.has(i.id);
+			const catMeta = catByKey.get(i.category);
 			return {
 				id: i.id,
 				listId: i.listId,
 				name: i.name,
 				quantity: i.quantity || "",
 				completed: Boolean(i.completed),
-				categoryColor: getCategoryHexColor(catByKey.get(i.category)),
+				categoryKey: i.category || "food",
+				categoryLabel: catMeta?.label || "Інше",
+				categoryColor: getCategoryHexColor(catMeta),
 				categoryOrder: catOrderByKey.get(i.category) ?? allCategoriesForWidget.length,
+				updatedAt: i.updatedAt || 0,
 				inSub
 			};
 		});
@@ -57875,6 +58042,7 @@ function App() {
 		}));
 		const categoriesPayload = allCategoriesForWidget.map((c, idx) => ({
 			key: c.key,
+			label: c.label,
 			color: getCategoryHexColor(c),
 			order: idx
 		}));
@@ -57962,28 +58130,42 @@ function App() {
 					setSelectedCategory("food");
 					setAddProductOpen(true);
 				}
+			} else if (res?.openWidgetSettings) {
+				setAddProductOpen(false);
+				setInitialSettingsSubSection("widget");
+				setWidgetSettingsOpenTick((t) => t + 1);
+				setActiveSection("settings");
 			}
 			const toggles = res?.toggles;
 			if (!Array.isArray(toggles) || toggles.length === 0) return;
 			const toggleMap = /* @__PURE__ */ new Map();
 			for (const t of toggles) if (t && typeof t.id === "string" && typeof t.completed === "boolean") toggleMap.set(t.id, {
 				completed: t.completed,
+				updatedAt: typeof t.updatedAt === "number" && t.updatedAt > 0 ? t.updatedAt : Date.now(),
 				listId: typeof t.listId === "string" ? t.listId : void 0,
 				inSub: typeof t.inSub === "boolean" ? t.inSub : void 0,
 				syncedToCloud: Boolean(t.syncedToCloud)
 			});
 			if (toggleMap.size === 0) return;
 			if (!userRef.current) {
-				setDemoItems((prev) => prev.map((i) => toggleMap.has(i.id) ? {
-					...i,
-					completed: toggleMap.get(i.id).completed
-				} : i));
+				setDemoItems((prev) => prev.map((i) => {
+					const t = toggleMap.get(i.id);
+					return t ? {
+						...i,
+						completed: t.completed,
+						updatedAt: t.updatedAt
+					} : i;
+				}));
 				return;
 			}
-			setCloudItems((prev) => prev.map((i) => toggleMap.has(i.id) ? {
-				...i,
-				completed: toggleMap.get(i.id).completed
-			} : i));
+			setCloudItems((prev) => prev.map((i) => {
+				const t = toggleMap.get(i.id);
+				return t ? {
+					...i,
+					completed: t.completed,
+					updatedAt: t.updatedAt
+				} : i;
+			}));
 			setSubItemsByList((prev) => {
 				let changed = false;
 				const next = { ...prev };
@@ -57991,11 +58173,12 @@ function App() {
 					let listChanged = false;
 					const updatedArr = listArr.map((i) => {
 						const t = toggleMap.get(i.id);
-						if (t && i.completed !== t.completed) {
+						if (t) {
 							listChanged = true;
 							return {
 								...i,
-								completed: t.completed
+								completed: t.completed,
+								updatedAt: t.updatedAt
 							};
 						}
 						return i;
@@ -58007,10 +58190,14 @@ function App() {
 				}
 				return changed ? next : prev;
 			});
-			setLegacyItems((prev) => prev.map((i) => toggleMap.has(i.id) ? {
-				...i,
-				completed: toggleMap.get(i.id).completed
-			} : i));
+			setLegacyItems((prev) => prev.map((i) => {
+				const t = toggleMap.get(i.id);
+				return t ? {
+					...i,
+					completed: t.completed,
+					updatedAt: t.updatedAt
+				} : i;
+			}));
 			const writePromises = [];
 			for (const [itemId, t] of toggleMap.entries()) {
 				if (t.syncedToCloud) continue;
@@ -58158,6 +58345,7 @@ function App() {
 		window.requestAnimationFrame(() => quickNameInputRef.current?.focus());
 		setJustAddedToast(`Додано «${cleanName}»`);
 		setTimeout(() => setJustAddedToast(null), 2e3);
+		const now = Date.now();
 		if (!user) {
 			setDemoItems((prev) => [{
 				id: makeId("demo_item"),
@@ -58173,7 +58361,8 @@ function App() {
 				priceMode: "none",
 				priceExact: 0,
 				priceMin: 0,
-				priceMax: 0
+				priceMax: 0,
+				updatedAt: now
 			}, ...prev]);
 			return;
 		}
@@ -58192,7 +58381,8 @@ function App() {
 			priceMode: "none",
 			priceExact: 0,
 			priceMin: 0,
-			priceMax: 0
+			priceMax: 0,
+			updatedAt: now
 		};
 		setCloudItems((prev) => [optimisticItem, ...prev]);
 		(async () => {
@@ -58221,10 +58411,12 @@ function App() {
 	};
 	const handleToggleItemCompleted = async (item) => {
 		const nextCompleted = !item.completed;
+		const now = Date.now();
 		if (!user) {
 			setDemoItems((prev) => prev.map((i) => i.id === item.id ? {
 				...i,
-				completed: nextCompleted
+				completed: nextCompleted,
+				updatedAt: now
 			} : i));
 			return;
 		}
@@ -58232,7 +58424,25 @@ function App() {
 		const inLegacy = legacyItems.some((i) => i.id === item.id);
 		setCloudItems((prev) => prev.map((i) => i.id === item.id ? {
 			...i,
-			completed: nextCompleted
+			completed: nextCompleted,
+			updatedAt: now
+		} : i));
+		setSubItemsByList((prev) => {
+			const listArr = prev[item.listId];
+			if (!listArr) return prev;
+			return {
+				...prev,
+				[item.listId]: listArr.map((i) => i.id === item.id ? {
+					...i,
+					completed: nextCompleted,
+					updatedAt: now
+				} : i)
+			};
+		});
+		setLegacyItems((prev) => prev.map((i) => i.id === item.id ? {
+			...i,
+			completed: nextCompleted,
+			updatedAt: now
 		} : i));
 		(async () => {
 			if (inSub || !inLegacy) try {
@@ -58254,10 +58464,12 @@ function App() {
 		})();
 	};
 	const handleUpdateItemDetails = async (itemId, updates) => {
+		const now = Date.now();
 		if (!user) {
 			setDemoItems((prev) => prev.map((i) => i.id === itemId ? {
 				...i,
-				...updates
+				...updates,
+				updatedAt: now
 			} : i));
 			return;
 		}
@@ -58266,7 +58478,8 @@ function App() {
 		const inLegacy = legacyItems.some((i) => i.id === itemId);
 		setCloudItems((prev) => prev.map((i) => i.id === itemId ? {
 			...i,
-			...updates
+			...updates,
+			updatedAt: now
 		} : i));
 		(async () => {
 			if (targetListId && (inSub || !inLegacy)) try {
@@ -59284,7 +59497,10 @@ function App() {
 						},
 						widgetSettings,
 						onUpdateWidgetSettings: handleUpdateWidgetSettings,
-						resetSignal: settingsResetTick
+						resetSignal: settingsResetTick,
+						initialSubSection: initialSettingsSubSection,
+						openWidgetSignal: widgetSettingsOpenTick,
+						onClearInitialSubSection: () => setInitialSettingsSubSection(null)
 					})
 				]
 			}),

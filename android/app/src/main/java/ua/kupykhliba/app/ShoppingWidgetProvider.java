@@ -281,10 +281,11 @@ public class ShoppingWidgetProvider extends AppWidgetProvider {
         );
         views.setOnClickPendingIntent(R.id.widget_refresh_btn, refreshPending);
 
-        // Open Configure Activity when tapping settings gear icon
-        Intent configIntent = new Intent(context, ShoppingWidgetConfigureActivity.class);
-        configIntent.putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, appWidgetId);
-        configIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        // Open MainActivity directly into unified Widget Settings when tapping settings gear icon
+        Intent configIntent = new Intent(context, MainActivity.class);
+        configIntent.setAction("ua.kupykhliba.app.WIDGET_OPEN_SETTINGS");
+        configIntent.putExtra("openWidgetSettings", true);
+        configIntent.setFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         PendingIntent configPending = PendingIntent.getActivity(
             context,
             10000 + appWidgetId,

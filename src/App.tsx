@@ -108,12 +108,16 @@ interface WidgetBridgePlugin {
       name: string;
       quantity: string;
       completed: boolean;
+      categoryKey?: string;
+      categoryLabel?: string;
       categoryColor: string;
       categoryOrder?: number;
+      updatedAt?: number;
       inSub?: boolean;
     }>;
     categories?: Array<{
       key: string;
+      label?: string;
       color: string;
       order: number;
     }>;
@@ -139,6 +143,7 @@ interface WidgetBridgePlugin {
       syncedToCloud?: boolean;
     }>;
     openAddProduct?: boolean;
+    openWidgetSettings?: boolean;
   }>;
 }
 
@@ -376,6 +381,28 @@ function makeId(prefix: string): string {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
+function extractUpdatedAtMs(val: unknown): number {
+  if (typeof val === 'number' && Number.isFinite(val)) return val;
+  if (val && typeof val === 'object') {
+    const ts = val as {
+      toMillis?: () => number;
+      seconds?: number;
+      nanoseconds?: number;
+    };
+    if (typeof ts.toMillis === 'function') {
+      return ts.toMillis();
+    }
+    if (typeof ts.seconds === 'number') {
+      return ts.seconds * 1000 + Math.round((ts.nanoseconds || 0) / 1e6);
+    }
+  }
+  if (typeof val === 'string') {
+    const parsed = Date.parse(val);
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return 0;
+}
+
 export default function App() {
   const { isInstallable, install } = usePWAInstall();
   const [user, setUser] = useState<User | null>(null);
@@ -384,8 +411,13 @@ export default function App() {
   // Active Navigation Tab
   const [activeSection, setActiveSection] = useState<ActiveSection>('lists');
   const [settingsResetTick, setSettingsResetTick] = useState(0);
+  const [widgetSettingsOpenTick, setWidgetSettingsOpenTick] = useState(0);
+  const [initialSettingsSubSection, setInitialSettingsSubSection] = useState<
+    'widget' | null
+  >(null);
 
   const openSettingsSection = () => {
+    setInitialSettingsSubSection(null);
     if (activeSection === 'settings') {
       setSettingsResetTick((t) => t + 1);
     } else {
@@ -718,7 +750,11 @@ export default function App() {
       legacyItemsQuery,
       (snap) => {
         const loaded: ShoppingItem[] = snap.docs.map((d) => {
-          const data = d.data();
+          const data = d.data({ serverTimestamps: 'estimate' });
+          const updatedAt =
+            extractUpdatedAtMs(data.updatedAt) ||
+            extractUpdatedAtMs(data.createdAt) ||
+            0;
           return {
             id: d.id,
             listId: data.listId,
@@ -734,6 +770,7 @@ export default function App() {
             priceExact: Number(data.priceExact) || 0,
             priceMin: Number(data.priceMin) || 0,
             priceMax: Number(data.priceMax) || 0,
+            updatedAt,
           };
         });
         setLegacyItems(loaded);
@@ -831,7 +868,11 @@ export default function App() {
         subQuery,
         (snap) => {
           const loaded: ShoppingItem[] = snap.docs.map((d) => {
-            const data = d.data();
+            const data = d.data({ serverTimestamps: 'estimate' });
+            const updatedAt =
+              extractUpdatedAtMs(data.updatedAt) ||
+              extractUpdatedAtMs(data.createdAt) ||
+              0;
             return {
               id: d.id,
               listId: data.listId || listId,
@@ -847,6 +888,7 @@ export default function App() {
               priceExact: Number(data.priceExact) || 0,
               priceMin: Number(data.priceMin) || 0,
               priceMax: Number(data.priceMax) || 0,
+              updatedAt,
             };
           });
           setSubItemsByList((prev) => ({ ...prev, [listId]: loaded }));
@@ -1075,7 +1117,11 @@ export default function App() {
         for (const { listId, snap } of subResults) {
           nextLoadedSub[listId] = true;
           nextSubMap[listId] = snap.docs.map((d) => {
-            const data = d.data();
+            const data = d.data({ serverTimestamps: 'estimate' });
+            const updatedAt =
+              extractUpdatedAtMs(data.updatedAt) ||
+              extractUpdatedAtMs(data.createdAt) ||
+              0;
             return {
               id: d.id,
               listId: data.listId || listId,
@@ -1091,6 +1137,7 @@ export default function App() {
               priceExact: Number(data.priceExact) || 0,
               priceMin: Number(data.priceMin) || 0,
               priceMax: Number(data.priceMax) || 0,
+              updatedAt,
             };
           });
         }
@@ -1099,7 +1146,11 @@ export default function App() {
 
         setLegacyItems(
           legacySnap.docs.map((d) => {
-            const data = d.data();
+            const data = d.data({ serverTimestamps: 'estimate' });
+            const updatedAt =
+              extractUpdatedAtMs(data.updatedAt) ||
+              extractUpdatedAtMs(data.createdAt) ||
+              0;
             return {
               id: d.id,
               listId: data.listId,
@@ -1115,6 +1166,7 @@ export default function App() {
               priceExact: Number(data.priceExact) || 0,
               priceMin: Number(data.priceMin) || 0,
               priceMax: Number(data.priceMax) || 0,
+              updatedAt,
             };
           })
         );
@@ -1268,7 +1320,10 @@ export default function App() {
   );
 
   const completedVisibleItems = useMemo(
-    () => visibleItems.filter((i) => i.completed),
+    () =>
+      visibleItems
+        .filter((i) => i.completed)
+        .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)),
     [visibleItems]
   );
 
@@ -1351,6 +1406,10 @@ export default function App() {
       .sort((a, b) => {
         const completedDiff = Number(a.completed) - Number(b.completed);
         if (completedDiff !== 0) return completedDiff;
+        if (a.completed && b.completed) {
+          const tsDiff = (b.updatedAt || 0) - (a.updatedAt || 0);
+          if (tsDiff !== 0) return tsDiff;
+        }
         const orderA =
           catOrderByKey.get(a.category) ?? allCategoriesForWidget.length;
         const orderB =
@@ -1362,15 +1421,19 @@ export default function App() {
         const inSub =
           (subItemsByList[i.listId] || []).some((sub) => sub.id === i.id) ||
           !legacyIdsSet.has(i.id);
+        const catMeta = catByKey.get(i.category);
         return {
           id: i.id,
           listId: i.listId,
           name: i.name,
           quantity: i.quantity || '',
           completed: Boolean(i.completed),
-          categoryColor: getCategoryHexColor(catByKey.get(i.category)),
+          categoryKey: i.category || 'food',
+          categoryLabel: catMeta?.label || 'Інше',
+          categoryColor: getCategoryHexColor(catMeta),
           categoryOrder:
             catOrderByKey.get(i.category) ?? allCategoriesForWidget.length,
+          updatedAt: i.updatedAt || 0,
           inSub,
         };
       });
@@ -1382,6 +1445,7 @@ export default function App() {
 
     const categoriesPayload = allCategoriesForWidget.map((c, idx) => ({
       key: c.key,
+      label: c.label,
       color: getCategoryHexColor(c),
       order: idx,
     }));
@@ -1497,6 +1561,11 @@ export default function App() {
           setSelectedCategory('food');
           setAddProductOpen(true);
         }
+      } else if (res?.openWidgetSettings) {
+        setAddProductOpen(false);
+        setInitialSettingsSubSection('widget');
+        setWidgetSettingsOpenTick((t) => t + 1);
+        setActiveSection('settings');
       }
 
       const toggles = res?.toggles;
@@ -1506,6 +1575,7 @@ export default function App() {
         string,
         {
           completed: boolean;
+          updatedAt: number;
           listId?: string;
           inSub?: boolean;
           syncedToCloud?: boolean;
@@ -1515,6 +1585,10 @@ export default function App() {
         if (t && typeof t.id === 'string' && typeof t.completed === 'boolean') {
           toggleMap.set(t.id, {
             completed: t.completed,
+            updatedAt:
+              typeof t.updatedAt === 'number' && t.updatedAt > 0
+                ? t.updatedAt
+                : Date.now(),
             listId: typeof t.listId === 'string' ? t.listId : undefined,
             inSub: typeof t.inSub === 'boolean' ? t.inSub : undefined,
             syncedToCloud: Boolean(t.syncedToCloud),
@@ -1526,22 +1600,24 @@ export default function App() {
       const activeUser = userRef.current;
       if (!activeUser) {
         setDemoItems((prev) =>
-          prev.map((i) =>
-            toggleMap.has(i.id)
-              ? { ...i, completed: toggleMap.get(i.id)!.completed }
-              : i
-          )
+          prev.map((i) => {
+            const t = toggleMap.get(i.id);
+            return t
+              ? { ...i, completed: t.completed, updatedAt: t.updatedAt }
+              : i;
+          })
         );
         return;
       }
 
       // Apply optimistically to cloudItems, subItemsByList, and legacyItems so snapshot merge never reverts them
       setCloudItems((prev) =>
-        prev.map((i) =>
-          toggleMap.has(i.id)
-            ? { ...i, completed: toggleMap.get(i.id)!.completed }
-            : i
-        )
+        prev.map((i) => {
+          const t = toggleMap.get(i.id);
+          return t
+            ? { ...i, completed: t.completed, updatedAt: t.updatedAt }
+            : i;
+        })
       );
       setSubItemsByList((prev) => {
         let changed = false;
@@ -1550,9 +1626,9 @@ export default function App() {
           let listChanged = false;
           const updatedArr = listArr.map((i) => {
             const t = toggleMap.get(i.id);
-            if (t && i.completed !== t.completed) {
+            if (t) {
               listChanged = true;
-              return { ...i, completed: t.completed };
+              return { ...i, completed: t.completed, updatedAt: t.updatedAt };
             }
             return i;
           });
@@ -1564,11 +1640,12 @@ export default function App() {
         return changed ? next : prev;
       });
       setLegacyItems((prev) =>
-        prev.map((i) =>
-          toggleMap.has(i.id)
-            ? { ...i, completed: toggleMap.get(i.id)!.completed }
-            : i
-        )
+        prev.map((i) => {
+          const t = toggleMap.get(i.id);
+          return t
+            ? { ...i, completed: t.completed, updatedAt: t.updatedAt }
+            : i;
+        })
       );
 
       const writePromises: Promise<void>[] = [];
@@ -1818,6 +1895,7 @@ export default function App() {
     setJustAddedToast(`Додано «${cleanName}»`);
     setTimeout(() => setJustAddedToast(null), 2000);
 
+    const now = Date.now();
     if (!user) {
       setDemoItems((prev) => [
         {
@@ -1835,6 +1913,7 @@ export default function App() {
           priceExact: 0,
           priceMin: 0,
           priceMax: 0,
+          updatedAt: now,
         },
         ...prev,
       ]);
@@ -1857,6 +1936,7 @@ export default function App() {
       priceExact: 0,
       priceMin: 0,
       priceMax: 0,
+      updatedAt: now,
     };
     setCloudItems((prev) => [optimisticItem, ...prev]);
 
@@ -1891,10 +1971,13 @@ export default function App() {
 
   const handleToggleItemCompleted = async (item: ShoppingItem) => {
     const nextCompleted = !item.completed;
+    const now = Date.now();
     if (!user) {
       setDemoItems((prev) =>
         prev.map((i) =>
-          i.id === item.id ? { ...i, completed: nextCompleted } : i
+          i.id === item.id
+            ? { ...i, completed: nextCompleted, updatedAt: now }
+            : i
         )
       );
       return;
@@ -1907,7 +1990,28 @@ export default function App() {
 
     setCloudItems((prev) =>
       prev.map((i) =>
-        i.id === item.id ? { ...i, completed: nextCompleted } : i
+        i.id === item.id
+          ? { ...i, completed: nextCompleted, updatedAt: now }
+          : i
+      )
+    );
+    setSubItemsByList((prev) => {
+      const listArr = prev[item.listId];
+      if (!listArr) return prev;
+      return {
+        ...prev,
+        [item.listId]: listArr.map((i) =>
+          i.id === item.id
+            ? { ...i, completed: nextCompleted, updatedAt: now }
+            : i
+        ),
+      };
+    });
+    setLegacyItems((prev) =>
+      prev.map((i) =>
+        i.id === item.id
+          ? { ...i, completed: nextCompleted, updatedAt: now }
+          : i
       )
     );
     void (async () => {
@@ -1952,9 +2056,12 @@ export default function App() {
       priceMax: number;
     }
   ) => {
+    const now = Date.now();
     if (!user) {
       setDemoItems((prev) =>
-        prev.map((i) => (i.id === itemId ? { ...i, ...updates } : i))
+        prev.map((i) =>
+          i.id === itemId ? { ...i, ...updates, updatedAt: now } : i
+        )
       );
       return;
     }
@@ -1967,7 +2074,9 @@ export default function App() {
     const inLegacy = legacyItems.some((i) => i.id === itemId);
 
     setCloudItems((prev) =>
-      prev.map((i) => (i.id === itemId ? { ...i, ...updates } : i))
+      prev.map((i) =>
+        i.id === itemId ? { ...i, ...updates, updatedAt: now } : i
+      )
     );
     void (async () => {
       if (targetListId && (inSub || !inLegacy)) {
@@ -3348,6 +3457,9 @@ export default function App() {
             widgetSettings={widgetSettings}
             onUpdateWidgetSettings={handleUpdateWidgetSettings}
             resetSignal={settingsResetTick}
+            initialSubSection={initialSettingsSubSection}
+            openWidgetSignal={widgetSettingsOpenTick}
+            onClearInitialSubSection={() => setInitialSettingsSubSection(null)}
           />
         )}
       </main>
