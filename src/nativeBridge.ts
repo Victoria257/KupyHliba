@@ -45,6 +45,7 @@ export interface WidgetBridgePlugin {
       idToken?: string;
       idTokenExpiresAt?: number;
     } | null;
+    authOnly?: boolean;
   }): Promise<void>;
   updateWidgetSettings(options: WidgetSettings): Promise<void>;
   getWidgetSettings(): Promise<WidgetSettings>;
@@ -60,6 +61,9 @@ export interface WidgetBridgePlugin {
     openAddProduct?: boolean;
     openWidgetSettings?: boolean;
   }>;
+  ackPendingToggles(options: {
+    acks: Array<{ id: string; updatedAt: number }>;
+  }): Promise<void>;
   shareText(options: { title?: string; text: string }): Promise<void>;
 }
 

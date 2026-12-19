@@ -334,6 +334,30 @@ export function saveWidgetSettings(settings: WidgetSettings): void {
   }
 }
 
+export type FabPosition = 'left' | 'center' | 'right';
+
+const FAB_POSITION_STORAGE_KEY = 'kupykhliba_fab_position_v1';
+
+export function loadFabPosition(): FabPosition {
+  try {
+    const raw = localStorage.getItem(FAB_POSITION_STORAGE_KEY);
+    if (raw === 'left' || raw === 'center' || raw === 'right') {
+      return raw;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return 'right';
+}
+
+export function saveFabPosition(position: FabPosition): void {
+  try {
+    localStorage.setItem(FAB_POSITION_STORAGE_KEY, position);
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export interface ListColorTheme {
   key: ListColorKey;
   label: string;

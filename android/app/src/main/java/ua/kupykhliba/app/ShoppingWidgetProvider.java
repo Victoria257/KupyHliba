@@ -105,6 +105,17 @@ public class ShoppingWidgetProvider extends AppWidgetProvider {
             if (listId != null && !listId.isEmpty()) {
                 WidgetStorage.setPinnedListId(context, listId);
                 WidgetStorage.refreshAllWidgets(context);
+
+                final Context appCtx = context.getApplicationContext();
+                final PendingResult pendingResult = goAsync();
+                SYNC_EXECUTOR.execute(() -> {
+                    try {
+                        WidgetFirebaseSync.syncAllBlocking(appCtx, true);
+                        WidgetStorage.refreshAllWidgets(appCtx);
+                    } finally {
+                        pendingResult.finish();
+                    }
+                });
             }
         }
     }

@@ -34,6 +34,7 @@ public final class WidgetStorage {
     private static final String KEY_PENDING_TOGGLES_JSON = "pendingTogglesJson";
     private static final String KEY_LAST_SYNCED_AT = "lastSyncedAt";
     private static final String KEY_SYNCING_NOW = "syncingNow";
+    private static final String KEY_SYNC_EPOCH = "syncEpoch";
 
     private static final String KEY_AUTH_API_KEY = "authApiKey";
     private static final String KEY_AUTH_PROJECT_ID = "authProjectId";
@@ -44,6 +45,10 @@ public final class WidgetStorage {
     private static final String KEY_AUTH_ID_TOKEN_EXPIRES_AT = "authIdTokenExpiresAt";
 
     private WidgetStorage() {}
+
+    public static synchronized long getSyncEpoch(Context context) {
+        return prefs(context).getLong(KEY_SYNC_EPOCH, 0L);
+    }
 
     public static class WidgetSettings {
         public final int opacity;
@@ -382,6 +387,7 @@ public final class WidgetStorage {
         String categoriesJson
     ) {
         SharedPreferences sp = prefs(context);
+        long nextEpoch = sp.getLong(KEY_SYNC_EPOCH, 0L) + 1L;
         String finalItemsJson = applyPendingOverrides(
             sp.getString(KEY_PENDING_TOGGLES_JSON, "[]"),
             itemsJson != null ? itemsJson : "[]",
@@ -392,7 +398,8 @@ public final class WidgetStorage {
             .putString(KEY_ACTIVE_LIST_ID, activeListId != null ? activeListId : "ALL")
             .putString(KEY_LISTS_JSON, listsJson != null ? listsJson : "[]")
             .putString(KEY_ITEMS_JSON, finalItemsJson)
-            .putLong(KEY_LAST_SYNCED_AT, System.currentTimeMillis());
+            .putLong(KEY_LAST_SYNCED_AT, System.currentTimeMillis())
+            .putLong(KEY_SYNC_EPOCH, nextEpoch);
 
         if (categoriesJson != null && !categoriesJson.isEmpty()) {
             ed.putString(KEY_CATEGORIES_JSON, categoriesJson);
@@ -400,12 +407,17 @@ public final class WidgetStorage {
         ed.apply();
     }
 
-    public static synchronized void saveSyncedCloudData(
+    public static synchronized boolean saveSyncedCloudData(
         Context context,
         String listsJson,
-        String itemsJson
+        String itemsJson,
+        long expectedEpoch
     ) {
         SharedPreferences sp = prefs(context);
+        long currentEpoch = sp.getLong(KEY_SYNC_EPOCH, 0L);
+        if (expectedEpoch >= 0L && currentEpoch != expectedEpoch) {
+            return false;
+        }
         String finalItemsJson = applyPendingOverrides(
             sp.getString(KEY_PENDING_TOGGLES_JSON, "[]"),
             itemsJson != null ? itemsJson : "[]",
@@ -416,16 +428,20 @@ public final class WidgetStorage {
             .putString(KEY_LISTS_JSON, listsJson != null ? listsJson : "[]")
             .putString(KEY_ITEMS_JSON, finalItemsJson)
             .putLong(KEY_LAST_SYNCED_AT, System.currentTimeMillis())
+            .putLong(KEY_SYNC_EPOCH, currentEpoch + 1L)
             .apply();
+        return true;
     }
 
     private static class PendingOverride {
         final boolean completed;
         final long updatedAt;
+        final boolean syncedToCloud;
 
-        PendingOverride(boolean completed, long updatedAt) {
+        PendingOverride(boolean completed, long updatedAt, boolean syncedToCloud) {
             this.completed = completed;
             this.updatedAt = updatedAt;
+            this.syncedToCloud = syncedToCloud;
         }
     }
 
@@ -443,7 +459,8 @@ public final class WidgetStorage {
             for (int i = 0; i < pendingArr.length(); i++) {
                 JSONObject tObj = pendingArr.optJSONObject(i);
                 if (tObj == null) continue;
-                if (onlyUnsynced && tObj.optBoolean("syncedToCloud", false)) {
+                boolean syncedToCloud = tObj.optBoolean("syncedToCloud", false);
+                if (onlyUnsynced && syncedToCloud) {
                     continue;
                 }
                 String id = tObj.optString("id", "");
@@ -452,7 +469,8 @@ public final class WidgetStorage {
                         id,
                         new PendingOverride(
                             tObj.optBoolean("completed", false),
-                            tObj.optLong("updatedAt", 0L)
+                            tObj.optLong("updatedAt", 0L),
+                            syncedToCloud
                         )
                     );
                 }
@@ -467,9 +485,15 @@ public final class WidgetStorage {
                 String itemId = itemObj.optString("id", "");
                 PendingOverride pending = overrideMap.get(itemId);
                 if (pending != null) {
-                    itemObj.put("completed", pending.completed);
-                    if (pending.updatedAt > 0L) {
-                        itemObj.put("updatedAt", pending.updatedAt);
+                    long itemUpdatedAt = itemObj.optLong("updatedAt", 0L);
+                    boolean shouldOverride = !pending.syncedToCloud
+                        ? (itemUpdatedAt == 0L || pending.updatedAt >= itemUpdatedAt)
+                        : (pending.updatedAt > itemUpdatedAt);
+                    if (shouldOverride) {
+                        itemObj.put("completed", pending.completed);
+                        if (pending.updatedAt > 0L) {
+                            itemObj.put("updatedAt", pending.updatedAt);
+                        }
                     }
                 }
             }
@@ -734,10 +758,12 @@ public final class WidgetStorage {
         } catch (Exception ignored) {
         }
 
+        long nextEpoch = sp.getLong(KEY_SYNC_EPOCH, 0L) + 1L;
         sp.edit()
             .putString(KEY_ITEMS_JSON, nextItems.toString())
             .putString(KEY_PENDING_TOGGLES_JSON, nextToggles.toString())
             .putLong(KEY_LAST_SYNCED_AT, now)
+            .putLong(KEY_SYNC_EPOCH, nextEpoch)
             .apply();
     }
 
@@ -788,6 +814,57 @@ public final class WidgetStorage {
             }
             if (changed) {
                 sp.edit().putString(KEY_PENDING_TOGGLES_JSON, arr.toString()).apply();
+            }
+        } catch (Exception ignored) {
+        }
+    }
+
+    public static synchronized JSONArray peekPendingToggles(Context context) {
+        String raw = prefs(context).getString(KEY_PENDING_TOGGLES_JSON, "[]");
+        try {
+            return new JSONArray(raw);
+        } catch (Exception e) {
+            return new JSONArray();
+        }
+    }
+
+    public static synchronized void ackPendingToggles(Context context, JSONArray acks) {
+        if (acks == null || acks.length() == 0) return;
+        SharedPreferences sp = prefs(context);
+        String raw = sp.getString(KEY_PENDING_TOGGLES_JSON, "[]");
+        try {
+            Map<String, Long> ackMap = new HashMap<>();
+            for (int i = 0; i < acks.length(); i++) {
+                JSONObject ack = acks.optJSONObject(i);
+                if (ack == null) continue;
+                String id = ack.optString("id", "");
+                long updatedAt = ack.optLong("updatedAt", 0L);
+                if (!id.isEmpty()) {
+                    Long prev = ackMap.get(id);
+                    if (prev == null || updatedAt > prev) {
+                        ackMap.put(id, updatedAt);
+                    }
+                }
+            }
+            if (ackMap.isEmpty()) return;
+
+            JSONArray arr = new JSONArray(raw);
+            JSONArray remaining = new JSONArray();
+            boolean changed = false;
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject obj = arr.optJSONObject(i);
+                if (obj == null) continue;
+                String id = obj.optString("id", "");
+                long itemUpdatedAt = obj.optLong("updatedAt", 0L);
+                Long ackTs = ackMap.get(id);
+                if (ackTs != null && (ackTs == 0L || itemUpdatedAt <= ackTs)) {
+                    changed = true;
+                } else {
+                    remaining.put(obj);
+                }
+            }
+            if (changed) {
+                sp.edit().putString(KEY_PENDING_TOGGLES_JSON, remaining.toString()).apply();
             }
         } catch (Exception ignored) {
         }

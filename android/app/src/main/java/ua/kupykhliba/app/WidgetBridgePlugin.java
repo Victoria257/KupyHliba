@@ -56,14 +56,17 @@ public class WidgetBridgePlugin extends Plugin {
             WidgetStorage.clearAuthConfig(context);
         }
 
-        WidgetStorage.saveData(
-            context,
-            activeListId,
-            lists != null ? lists.toString() : "[]",
-            items != null ? items.toString() : "[]",
-            categories != null ? categories.toString() : "[]"
-        );
-        WidgetStorage.refreshAllWidgets(context);
+        boolean authOnly = Boolean.TRUE.equals(call.getBoolean("authOnly", false));
+        if (!authOnly) {
+            WidgetStorage.saveData(
+                context,
+                activeListId,
+                lists != null ? lists.toString() : "[]",
+                items != null ? items.toString() : "[]",
+                categories != null ? categories.toString() : "[]"
+            );
+            WidgetStorage.refreshAllWidgets(context);
+        }
         call.resolve();
     }
 
@@ -114,7 +117,7 @@ public class WidgetBridgePlugin extends Plugin {
     public void consumePendingToggles(PluginCall call) {
         Context context = getContext();
         JSONArray toggles = context != null
-            ? WidgetStorage.consumePendingToggles(context)
+            ? WidgetStorage.peekPendingToggles(context)
             : new JSONArray();
         boolean openAddProduct = context != null && WidgetStorage.consumePendingOpenAdd(context);
         boolean openWidgetSettings =
@@ -125,6 +128,16 @@ public class WidgetBridgePlugin extends Plugin {
         ret.put("openAddProduct", openAddProduct);
         ret.put("openWidgetSettings", openWidgetSettings);
         call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void ackPendingToggles(PluginCall call) {
+        Context context = getContext();
+        if (context != null) {
+            JSArray acks = call.getArray("acks", new JSArray());
+            WidgetStorage.ackPendingToggles(context, acks);
+        }
+        call.resolve();
     }
 
     @PluginMethod

@@ -67,11 +67,14 @@ import {
   ListColorKey,
   PriceMode,
   WidgetSettings,
+  FabPosition,
   LIST_COLORS,
   loadStoredCategories,
   saveStoredCategories,
   loadWidgetSettings,
   saveWidgetSettings,
+  loadFabPosition,
+  saveFabPosition,
   getCategoryDotClass,
   getCategoryHexColor,
   hasItemAdditionalInfo,
@@ -437,57 +440,30 @@ export default function App() {
       initialCloudCache?.selectedListId ?? initialLocalState.selectedListId
   );
 
-  // Burger menu & Three-dots menu & Add product (+) modal & Account (person icon) modal state
+  // Burger menu & Three-dots menu & Header list switcher & Add product (+) modal & Account (person icon) modal state
   const [burgerOpen, setBurgerOpen] = useState(false);
   const [moreMenuOpen, setMoreMenuOpen] = useState(false);
+  const [headerListMenuOpen, setHeaderListMenuOpen] = useState(false);
   const [addProductOpen, setAddProductOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [confirmClearPurchasedOpen, setConfirmClearPurchasedOpen] =
     useState(false);
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
+  const headerListMenuRef = useRef<HTMLDivElement | null>(null);
 
   useBodyScrollLock(
     burgerOpen || addProductOpen || authModalOpen || confirmClearPurchasedOpen
   );
 
-  // Draggable floating '+' button position (defaults to bottom-right when null)
-  const STORAGE_FAB_POS_KEY = 'kupykhliba_fab_pos_v1';
-  const [fabPos, setFabPos] = useState<{ x: number; y: number } | null>(() => {
-    try {
-      const raw = window.localStorage.getItem(STORAGE_FAB_POS_KEY);
-      if (!raw) return null;
-      const parsed = JSON.parse(raw) as { x?: number; y?: number };
-      if (typeof parsed.x === 'number' && typeof parsed.y === 'number') {
-        return { x: parsed.x, y: parsed.y };
-      }
-      return null;
-    } catch {
-      return null;
-    }
-  });
-  const fabDragRef = useRef<{
-    pointerId: number;
-    startClientX: number;
-    startClientY: number;
-    origX: number;
-    origY: number;
-    moved: boolean;
-  } | null>(null);
+  // Fixed floating '+' button horizontal alignment (left | center | right)
+  const [fabPosition, setFabPosition] = useState<FabPosition>(() =>
+    loadFabPosition()
+  );
 
-  useEffect(() => {
-    if (!fabPos) return;
-    const handleResize = () => {
-      setFabPos((prev) => {
-        if (!prev) return null;
-        return {
-          x: Math.min(Math.max(12, prev.x), Math.max(12, window.innerWidth - 68)),
-          y: Math.min(Math.max(68, prev.y), Math.max(68, window.innerHeight - 84)),
-        };
-      });
-    };
-    window.addEventListener('resize', handleResize);
-    return () => window.removeEventListener('resize', handleResize);
-  }, [fabPos]);
+  const handleUpdateFabPosition = useCallback((next: FabPosition) => {
+    setFabPosition(next);
+    saveFabPosition(next);
+  }, []);
 
   // Completed items bottom section collapse state
   const [completedExpanded, setCompletedExpanded] = useState<boolean>(() => {
@@ -654,23 +630,76 @@ export default function App() {
     useState<AndroidCertHint | null>(null);
   const [copiedCert, setCopiedCert] = useState(false);
 
-  // Close 3-dots menu on outside click
+  // Close 3-dots menu & header list switcher on outside click
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (
+        moreMenuOpen &&
         moreMenuRef.current &&
         !moreMenuRef.current.contains(e.target as Node)
       ) {
         setMoreMenuOpen(false);
       }
+      if (
+        headerListMenuOpen &&
+        headerListMenuRef.current &&
+        !headerListMenuRef.current.contains(e.target as Node)
+      ) {
+        setHeaderListMenuOpen(false);
+      }
     };
-    if (moreMenuOpen) {
+    if (moreMenuOpen || headerListMenuOpen) {
       document.addEventListener('mousedown', handleClickOutside);
     }
     return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [moreMenuOpen]);
+  }, [moreMenuOpen, headerListMenuOpen]);
 
   const [idTokenTick, setIdTokenTick] = useState(0);
+  const cachedIdTokenRef = useRef<{
+    uid: string;
+    token: string;
+    expiresAt: number;
+  } | null>(null);
+  const widgetToggleGuardsRef = useRef<
+    Map<string, { completed: boolean; updatedAt: number; expiresAt: number }>
+  >(new Map());
+
+  const applyWidgetToggleGuards = useCallback(
+    (list: ShoppingItem[]): ShoppingItem[] => {
+      const guards = widgetToggleGuardsRef.current;
+      if (guards.size === 0) return list;
+      const now = Date.now();
+      let touched = false;
+      const mapped = list.map((item) => {
+        const g = guards.get(item.id);
+        if (!g) return item;
+        if (g.expiresAt <= now) {
+          guards.delete(item.id);
+          return item;
+        }
+        const serverTs = item.updatedAt || 0;
+        if (serverTs > g.updatedAt + 3000) {
+          guards.delete(item.id);
+          return item;
+        }
+        if (serverTs >= g.updatedAt - 2000 && item.completed === g.completed) {
+          guards.delete(item.id);
+          return item;
+        }
+        if (item.completed !== g.completed || serverTs < g.updatedAt) {
+          touched = true;
+          return {
+            ...item,
+            completed: g.completed,
+            updatedAt: Math.max(serverTs, g.updatedAt),
+          };
+        }
+        return item;
+      });
+      return touched ? mapped : list;
+    },
+    []
+  );
 
   // Auth & ID-token refresh listener (ensures widget always holds an up-to-date token)
   useEffect(() => {
@@ -679,6 +708,18 @@ export default function App() {
       setAuthReady(true);
       setIdTokenTick((t) => t + 1);
       if (firebaseUser) {
+        void firebaseUser
+          .getIdTokenResult()
+          .then((res) => {
+            const parsedExp = Date.parse(res.expirationTime);
+            cachedIdTokenRef.current = {
+              uid: firebaseUser.uid,
+              token: res.token || '',
+              expiresAt: Number.isFinite(parsedExp) ? parsedExp : 0,
+            };
+            setIdTokenTick((t) => t + 1);
+          })
+          .catch(() => {});
         setLastSignedInUid(firebaseUser.uid);
         setAuthError(null);
         setAndroidCertHint(null);
@@ -693,6 +734,8 @@ export default function App() {
           }
         }
       } else {
+        cachedIdTokenRef.current = null;
+        widgetToggleGuardsRef.current.clear();
         setLastSignedInUid(null);
         setCloudListsLoaded(false);
         setCloudItemsLoaded(false);
@@ -781,7 +824,7 @@ export default function App() {
             updatedAt,
           };
         });
-        setLegacyItems(loaded);
+        setLegacyItems(applyWidgetToggleGuards(loaded));
         setLegacyItemsLoaded(true);
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'items')
@@ -1051,7 +1094,10 @@ export default function App() {
               updatedAt,
             };
           });
-          setSubItemsByList((prev) => ({ ...prev, [listId]: loaded }));
+          setSubItemsByList((prev) => ({
+            ...prev,
+            [listId]: applyWidgetToggleGuards(loaded),
+          }));
           setLoadedSubListIds((prev) =>
             prev[listId] ? prev : { ...prev, [listId]: true }
           );
@@ -1263,10 +1309,16 @@ export default function App() {
 
   // Force-sync from Firestore server on foreground resume, reconnect, or manual tap (handles VPN/Doze WebChannel stalls)
   const syncCloudFromServer = useCallback(
-    async (manual = false) => {
+    async (manual = false, forceBackground = false) => {
       if (!authReady || !uid) return;
       const now = Date.now();
-      if (!manual && now - lastServerSyncAtRef.current < 4000) return;
+      if (
+        !manual &&
+        !forceBackground &&
+        now - lastServerSyncAtRef.current < 3500
+      ) {
+        return;
+      }
       lastServerSyncAtRef.current = now;
 
       if (manual) {
@@ -1328,7 +1380,7 @@ export default function App() {
         const nextLoadedSub: Record<string, boolean> = {};
         for (const { listId, snap } of subResults) {
           nextLoadedSub[listId] = true;
-          nextSubMap[listId] = snap.docs.map((d) => {
+          const mappedSub = snap.docs.map((d) => {
             const data = d.data({ serverTimestamps: 'estimate' });
             const updatedAt =
               extractUpdatedAtMs(data.updatedAt) ||
@@ -1352,36 +1404,36 @@ export default function App() {
               updatedAt,
             };
           });
+          nextSubMap[listId] = applyWidgetToggleGuards(mappedSub);
         }
         setSubItemsByList((prev) => ({ ...prev, ...nextSubMap }));
         setLoadedSubListIds((prev) => ({ ...prev, ...nextLoadedSub }));
 
-        setLegacyItems(
-          legacySnap.docs.map((d) => {
-            const data = d.data({ serverTimestamps: 'estimate' });
-            const updatedAt =
-              extractUpdatedAtMs(data.updatedAt) ||
-              extractUpdatedAtMs(data.createdAt) ||
-              0;
-            return {
-              id: d.id,
-              listId: data.listId,
-              ownerId: data.ownerId,
-              memberIds: data.memberIds || [uid],
-              name: data.name,
-              quantity: data.quantity || '',
-              category: data.category || 'food',
-              completed: Boolean(data.completed),
-              comment: data.comment || '',
-              photoUrl: data.photoUrl || '',
-              priceMode: data.priceMode || 'none',
-              priceExact: Number(data.priceExact) || 0,
-              priceMin: Number(data.priceMin) || 0,
-              priceMax: Number(data.priceMax) || 0,
-              updatedAt,
-            };
-          })
-        );
+        const mappedLegacy = legacySnap.docs.map((d) => {
+          const data = d.data({ serverTimestamps: 'estimate' });
+          const updatedAt =
+            extractUpdatedAtMs(data.updatedAt) ||
+            extractUpdatedAtMs(data.createdAt) ||
+            0;
+          return {
+            id: d.id,
+            listId: data.listId,
+            ownerId: data.ownerId,
+            memberIds: data.memberIds || [uid],
+            name: data.name,
+            quantity: data.quantity || '',
+            category: data.category || 'food',
+            completed: Boolean(data.completed),
+            comment: data.comment || '',
+            photoUrl: data.photoUrl || '',
+            priceMode: data.priceMode || 'none',
+            priceExact: Number(data.priceExact) || 0,
+            priceMin: Number(data.priceMin) || 0,
+            priceMax: Number(data.priceMax) || 0,
+            updatedAt,
+          };
+        });
+        setLegacyItems(applyWidgetToggleGuards(mappedLegacy));
         setLegacyItemsLoaded(true);
 
         setCloudCatalog(
@@ -1427,31 +1479,8 @@ export default function App() {
         }
       }
     },
-    [authReady, uid, showSyncToast]
+    [authReady, uid, showSyncToast, applyWidgetToggleGuards]
   );
-
-  useEffect(() => {
-    if (!authReady || !uid) return;
-
-    const handleVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        void syncCloudFromServer(false);
-      }
-    };
-    const handleOnline = () => {
-      void syncCloudFromServer(false);
-    };
-
-    document.addEventListener('visibilitychange', handleVisibility);
-    window.addEventListener('online', handleOnline);
-    window.addEventListener('focus', handleVisibility);
-
-    return () => {
-      document.removeEventListener('visibilitychange', handleVisibility);
-      window.removeEventListener('online', handleOnline);
-      window.removeEventListener('focus', handleVisibility);
-    };
-  }, [authReady, uid, syncCloudFromServer]);
 
   // Persist cloud data snapshot locally on phone so next launch renders instantly (0ms)
   useEffect(() => {
@@ -1603,6 +1632,85 @@ export default function App() {
   useEffect(() => {
     if (!Capacitor.isNativePlatform() || !authReady) return;
 
+    let authConfig: {
+      apiKey: string;
+      projectId: string;
+      databaseId: string;
+      refreshToken: string;
+      uid: string;
+      idToken?: string;
+      idTokenExpiresAt?: number;
+    } | null = null;
+
+    if (user) {
+      const cachedToken =
+        cachedIdTokenRef.current?.uid === user.uid
+          ? cachedIdTokenRef.current
+          : null;
+      if (user.refreshToken || cachedToken?.token) {
+        authConfig = {
+          apiKey: firebaseConfig.apiKey,
+          projectId: firebaseConfig.projectId,
+          databaseId: firebaseConfig.firestoreDatabaseId,
+          refreshToken: user.refreshToken || '',
+          uid: user.uid,
+          idToken: cachedToken?.token || '',
+          idTokenExpiresAt: cachedToken?.expiresAt || 0,
+        };
+      }
+
+      if (
+        !cachedToken?.token ||
+        !cachedToken.expiresAt ||
+        cachedToken.expiresAt < Date.now() + 60000
+      ) {
+        void user
+          .getIdTokenResult()
+          .then((tokenRes) => {
+            const parsedExp = Date.parse(tokenRes.expirationTime);
+            const nextToken = tokenRes.token || '';
+            const nextExp = Number.isFinite(parsedExp) ? parsedExp : 0;
+            cachedIdTokenRef.current = {
+              uid: user.uid,
+              token: nextToken,
+              expiresAt: nextExp,
+            };
+            if (user.refreshToken || nextToken) {
+              void WidgetBridge.syncWidgetData({
+                activeListId: selectedListId,
+                lists: [],
+                items: [],
+                authOnly: true,
+                authConfig: {
+                  apiKey: firebaseConfig.apiKey,
+                  projectId: firebaseConfig.projectId,
+                  databaseId: firebaseConfig.firestoreDatabaseId,
+                  refreshToken: user.refreshToken || '',
+                  uid: user.uid,
+                  idToken: nextToken,
+                  idTokenExpiresAt: nextExp,
+                },
+              }).catch(() => {});
+            }
+          })
+          .catch(() => {});
+      }
+    }
+
+    // Do not overwrite the widget's cached lists/items on cold boot before cloud snapshots settle
+    if (isCloudMode && (!cloudListsLoaded || !cloudItemsLoaded)) {
+      if (authConfig) {
+        void WidgetBridge.syncWidgetData({
+          activeListId: selectedListId,
+          lists: [],
+          items: [],
+          authOnly: true,
+          authConfig,
+        }).catch(() => {});
+      }
+      return;
+    }
+
     const allCategoriesForWidget = [...categories];
     const knownWidgetCatKeys = new Set(
       allCategoriesForWidget.map((c) => c.key)
@@ -1676,55 +1784,15 @@ export default function App() {
       order: idx,
     }));
 
-    let cancelled = false;
-    void (async () => {
-      let authConfig: {
-        apiKey: string;
-        projectId: string;
-        databaseId: string;
-        refreshToken: string;
-        uid: string;
-        idToken?: string;
-        idTokenExpiresAt?: number;
-      } | null = null;
-
-      if (user) {
-        let idToken = '';
-        let idTokenExpiresAt = 0;
-        try {
-          const tokenRes = await user.getIdTokenResult();
-          idToken = tokenRes.token || '';
-          const parsedExp = Date.parse(tokenRes.expirationTime);
-          idTokenExpiresAt = Number.isFinite(parsedExp) ? parsedExp : 0;
-        } catch {
-          // fallback to refreshToken if offline
-        }
-        if (user.refreshToken || idToken) {
-          authConfig = {
-            apiKey: firebaseConfig.apiKey,
-            projectId: firebaseConfig.projectId,
-            databaseId: firebaseConfig.firestoreDatabaseId,
-            refreshToken: user.refreshToken || '',
-            uid: user.uid,
-            idToken,
-            idTokenExpiresAt,
-          };
-        }
-      }
-
-      if (cancelled) return;
-      await WidgetBridge.syncWidgetData({
-        activeListId: selectedListId,
-        lists: listsPayload,
-        items: sortedItemsPayload,
-        categories: categoriesPayload,
-        authConfig,
-      }).catch(() => {});
-    })();
-
-    return () => {
-      cancelled = true;
-    };
+    // Synchronously push to native widget prefs so quick home-button exits never drop updates
+    void WidgetBridge.syncWidgetData({
+      activeListId: selectedListId,
+      lists: listsPayload,
+      items: sortedItemsPayload,
+      categories: categoriesPayload,
+      authConfig,
+      authOnly: false,
+    }).catch(() => {});
   }, [
     items,
     lists,
@@ -1735,6 +1803,9 @@ export default function App() {
     idTokenTick,
     subItemsByList,
     legacyItems,
+    isCloudMode,
+    cloudListsLoaded,
+    cloudItemsLoaded,
   ]);
 
   // Reconcile toggles, settings, and quick-add action changed directly from Android home screen widget on app open/resume
@@ -1750,208 +1821,315 @@ export default function App() {
   subItemsByListRef.current = subItemsByList;
   const legacyItemsRef = useRef(legacyItems);
   legacyItemsRef.current = legacyItems;
+  const reconcileInFlightRef = useRef<Promise<void> | null>(null);
 
-  const reconcileFromWidget = useCallback(async () => {
-    if (!Capacitor.isNativePlatform()) return;
-    if (!authReadyRef.current) return;
-    try {
-      const nativeSettings = await WidgetBridge.getWidgetSettings();
-      if (nativeSettings && typeof nativeSettings.opacity === 'number') {
-        const normalizedShowCompleted = nativeSettings.showCompleted !== false;
-        setWidgetSettings((prev) => {
-          if (
-            prev.opacity === nativeSettings.opacity &&
-            prev.fontSizeSp === nativeSettings.fontSizeSp &&
-            prev.theme === nativeSettings.theme &&
-            prev.pinnedListId === nativeSettings.pinnedListId &&
-            prev.showCompleted === normalizedShowCompleted
-          ) {
-            return prev;
-          }
-          const updated: WidgetSettings = {
-            ...nativeSettings,
-            showCompleted: normalizedShowCompleted,
-          };
-          saveWidgetSettings(updated);
-          return updated;
-        });
+  const reconcileFromWidget = useCallback(
+    async (alsoRefreshCloud = false) => {
+      if (reconcileInFlightRef.current) {
+        return reconcileInFlightRef.current;
       }
 
-      const res = await WidgetBridge.consumePendingToggles();
-      if (res?.openAddProduct) {
-        setActiveSection('lists');
-        if (listsRef.current.length === 0) {
-          setEditingList(null);
-          setListModalOpen(true);
-        } else {
-          setSelectedCategory('food');
-          setAddProductOpen(true);
-        }
-      } else if (res?.openWidgetSettings) {
-        setAddProductOpen(false);
-        setInitialSettingsSubSection('widget');
-        setWidgetSettingsOpenTick((t) => t + 1);
-        setActiveSection('settings');
-      }
-
-      const toggles = res?.toggles;
-      if (!Array.isArray(toggles) || toggles.length === 0) return;
-
-      const toggleMap = new Map<
-        string,
-        {
-          completed: boolean;
-          updatedAt: number;
-          listId?: string;
-          inSub?: boolean;
-          syncedToCloud?: boolean;
-        }
-      >();
-      for (const t of toggles) {
-        if (t && typeof t.id === 'string' && typeof t.completed === 'boolean') {
-          toggleMap.set(t.id, {
-            completed: t.completed,
-            updatedAt:
-              typeof t.updatedAt === 'number' && t.updatedAt > 0
-                ? t.updatedAt
-                : Date.now(),
-            listId: typeof t.listId === 'string' ? t.listId : undefined,
-            inSub: typeof t.inSub === 'boolean' ? t.inSub : undefined,
-            syncedToCloud: Boolean(t.syncedToCloud),
-          });
-        }
-      }
-      if (toggleMap.size === 0) return;
-
-      const activeUser = userRef.current;
-      if (!activeUser) {
-        setDemoItems((prev) =>
-          prev.map((i) => {
-            const t = toggleMap.get(i.id);
-            return t
-              ? { ...i, completed: t.completed, updatedAt: t.updatedAt }
-              : i;
-          })
-        );
-        return;
-      }
-
-      // Apply optimistically to cloudItems, subItemsByList, and legacyItems so snapshot merge never reverts them
-      setCloudItems((prev) =>
-        prev.map((i) => {
-          const t = toggleMap.get(i.id);
-          return t
-            ? { ...i, completed: t.completed, updatedAt: t.updatedAt }
-            : i;
-        })
-      );
-      setSubItemsByList((prev) => {
-        let changed = false;
-        const next: Record<string, ShoppingItem[]> = { ...prev };
-        for (const [listId, listArr] of Object.entries(prev)) {
-          let listChanged = false;
-          const updatedArr = listArr.map((i) => {
-            const t = toggleMap.get(i.id);
-            if (t) {
-              listChanged = true;
-              return { ...i, completed: t.completed, updatedAt: t.updatedAt };
+      const run = async () => {
+        if (Capacitor.isNativePlatform() && authReadyRef.current) {
+          try {
+            const nativeSettings = await WidgetBridge.getWidgetSettings();
+            if (nativeSettings && typeof nativeSettings.opacity === 'number') {
+              const normalizedShowCompleted =
+                nativeSettings.showCompleted !== false;
+              setWidgetSettings((prev) => {
+                if (
+                  prev.opacity === nativeSettings.opacity &&
+                  prev.fontSizeSp === nativeSettings.fontSizeSp &&
+                  prev.theme === nativeSettings.theme &&
+                  prev.pinnedListId === nativeSettings.pinnedListId &&
+                  prev.showCompleted === normalizedShowCompleted
+                ) {
+                  return prev;
+                }
+                const updated: WidgetSettings = {
+                  ...nativeSettings,
+                  showCompleted: normalizedShowCompleted,
+                };
+                saveWidgetSettings(updated);
+                return updated;
+              });
             }
-            return i;
-          });
-          if (listChanged) {
-            next[listId] = updatedArr;
-            changed = true;
+
+            const res = await WidgetBridge.consumePendingToggles();
+            if (res?.openAddProduct) {
+              setActiveSection('lists');
+              if (listsRef.current.length === 0) {
+                setEditingList(null);
+                setListModalOpen(true);
+              } else {
+                setSelectedCategory('food');
+                setAddProductOpen(true);
+              }
+            } else if (res?.openWidgetSettings) {
+              setAddProductOpen(false);
+              setInitialSettingsSubSection('widget');
+              setWidgetSettingsOpenTick((t) => t + 1);
+              setActiveSection('settings');
+            }
+
+            const toggles = res?.toggles;
+            if (Array.isArray(toggles) && toggles.length > 0) {
+              const toggleMap = new Map<
+                string,
+                {
+                  completed: boolean;
+                  updatedAt: number;
+                  listId?: string;
+                  inSub?: boolean;
+                  syncedToCloud?: boolean;
+                }
+              >();
+              for (const t of toggles) {
+                if (
+                  t &&
+                  typeof t.id === 'string' &&
+                  typeof t.completed === 'boolean'
+                ) {
+                  const safeUpdatedAt =
+                    typeof t.updatedAt === 'number' && t.updatedAt > 0
+                      ? t.updatedAt
+                      : Date.now();
+                  toggleMap.set(t.id, {
+                    completed: t.completed,
+                    updatedAt: safeUpdatedAt,
+                    listId:
+                      typeof t.listId === 'string' ? t.listId : undefined,
+                    inSub:
+                      typeof t.inSub === 'boolean' ? t.inSub : undefined,
+                    syncedToCloud: Boolean(t.syncedToCloud),
+                  });
+                }
+              }
+
+              if (toggleMap.size > 0) {
+                const activeUser = userRef.current;
+                if (!activeUser) {
+                  setDemoItems((prev) =>
+                    prev.map((i) => {
+                      const t = toggleMap.get(i.id);
+                      return t
+                        ? {
+                            ...i,
+                            completed: t.completed,
+                            updatedAt: t.updatedAt,
+                          }
+                        : i;
+                    })
+                  );
+                  const acks = Array.from(toggleMap.entries()).map(
+                    ([id, t]) => ({ id, updatedAt: t.updatedAt })
+                  );
+                  await WidgetBridge.ackPendingToggles({ acks }).catch(
+                    () => {}
+                  );
+                } else {
+                  const guardExpiry = Date.now() + 18000;
+                  for (const [id, t] of toggleMap.entries()) {
+                    widgetToggleGuardsRef.current.set(id, {
+                      completed: t.completed,
+                      updatedAt: t.updatedAt,
+                      expiresAt: guardExpiry,
+                    });
+                  }
+
+                  // Apply optimistically to cloudItems, subItemsByList, and legacyItems
+                  setCloudItems((prev) =>
+                    prev.map((i) => {
+                      const t = toggleMap.get(i.id);
+                      return t
+                        ? {
+                            ...i,
+                            completed: t.completed,
+                            updatedAt: t.updatedAt,
+                          }
+                        : i;
+                    })
+                  );
+                  setSubItemsByList((prev) => {
+                    let changed = false;
+                    const next: Record<string, ShoppingItem[]> = { ...prev };
+                    for (const [listId, listArr] of Object.entries(prev)) {
+                      let listChanged = false;
+                      const updatedArr = listArr.map((i) => {
+                        const t = toggleMap.get(i.id);
+                        if (t) {
+                          listChanged = true;
+                          return {
+                            ...i,
+                            completed: t.completed,
+                            updatedAt: t.updatedAt,
+                          };
+                        }
+                        return i;
+                      });
+                      if (listChanged) {
+                        next[listId] = updatedArr;
+                        changed = true;
+                      }
+                    }
+                    return changed ? next : prev;
+                  });
+                  setLegacyItems((prev) =>
+                    prev.map((i) => {
+                      const t = toggleMap.get(i.id);
+                      return t
+                        ? {
+                            ...i,
+                            completed: t.completed,
+                            updatedAt: t.updatedAt,
+                          }
+                        : i;
+                    })
+                  );
+
+                  const acksToConfirm: Array<{
+                    id: string;
+                    updatedAt: number;
+                  }> = [];
+                  const writePromises: Promise<void>[] = [];
+                  let hadAlreadySyncedToggle = false;
+
+                  for (const [itemId, t] of toggleMap.entries()) {
+                    if (t.syncedToCloud) {
+                      hadAlreadySyncedToggle = true;
+                      acksToConfirm.push({ id: itemId, updatedAt: t.updatedAt });
+                      continue;
+                    }
+
+                    const matchedItem = itemsRef.current.find(
+                      (i) => i.id === itemId
+                    );
+                    const listId = matchedItem?.listId || t.listId;
+                    const inSub =
+                      (listId &&
+                        (subItemsByListRef.current[listId] || []).some(
+                          (i) => i.id === itemId
+                        )) ||
+                      t.inSub === true;
+                    const inLegacy =
+                      legacyItemsRef.current.some((i) => i.id === itemId) ||
+                      t.inSub === false;
+
+                    const itemOps: Promise<boolean>[] = [];
+                    if (listId && (inSub || !inLegacy)) {
+                      itemOps.push(
+                        updateDoc(doc(db, 'lists', listId, 'items', itemId), {
+                          completed: t.completed,
+                          updatedAt: serverTimestamp(),
+                        })
+                          .then(() => true)
+                          .catch((err) => {
+                            reportBackgroundWriteError(
+                              err,
+                              OperationType.UPDATE,
+                              `lists/${listId}/items/${itemId}`
+                            );
+                            return false;
+                          })
+                      );
+                    }
+                    if (inLegacy) {
+                      itemOps.push(
+                        updateDoc(doc(db, 'items', itemId), {
+                          completed: t.completed,
+                          updatedAt: serverTimestamp(),
+                        })
+                          .then(() => true)
+                          .catch((err) => {
+                            reportBackgroundWriteError(
+                              err,
+                              OperationType.UPDATE,
+                              `items/${itemId}`
+                            );
+                            return false;
+                          })
+                      );
+                    }
+
+                    if (itemOps.length > 0) {
+                      writePromises.push(
+                        Promise.all(itemOps).then((results) => {
+                          if (results.some(Boolean)) {
+                            acksToConfirm.push({
+                              id: itemId,
+                              updatedAt: t.updatedAt,
+                            });
+                          }
+                        })
+                      );
+                    } else {
+                      acksToConfirm.push({ id: itemId, updatedAt: t.updatedAt });
+                    }
+                  }
+
+                  if (writePromises.length > 0) {
+                    await Promise.all(writePromises);
+                  }
+                  if (acksToConfirm.length > 0) {
+                    await WidgetBridge.ackPendingToggles({
+                      acks: acksToConfirm,
+                    }).catch(() => {});
+                  }
+                  if (hadAlreadySyncedToggle || alsoRefreshCloud) {
+                    void syncCloudFromServer(false, hadAlreadySyncedToggle);
+                    return;
+                  }
+                }
+              }
+            }
+          } catch {
+            // ignore bridge errors on non-Android platforms
           }
         }
-        return changed ? next : prev;
+
+        if (alsoRefreshCloud) {
+          void syncCloudFromServer(false, false);
+        }
+      };
+
+      const promise = run().finally(() => {
+        if (reconcileInFlightRef.current === promise) {
+          reconcileInFlightRef.current = null;
+        }
       });
-      setLegacyItems((prev) =>
-        prev.map((i) => {
-          const t = toggleMap.get(i.id);
-          return t
-            ? { ...i, completed: t.completed, updatedAt: t.updatedAt }
-            : i;
-        })
-      );
-
-      const writePromises: Promise<void>[] = [];
-      for (const [itemId, t] of toggleMap.entries()) {
-        if (t.syncedToCloud) continue;
-        const matchedItem = itemsRef.current.find((i) => i.id === itemId);
-        const listId = matchedItem?.listId || t.listId;
-        const inSub =
-          (listId &&
-            (subItemsByListRef.current[listId] || []).some(
-              (i) => i.id === itemId
-            )) ||
-          t.inSub === true;
-        const inLegacy =
-          legacyItemsRef.current.some((i) => i.id === itemId) ||
-          t.inSub === false;
-
-        if (listId && (inSub || !inLegacy)) {
-          writePromises.push(
-            updateDoc(doc(db, 'lists', listId, 'items', itemId), {
-              completed: t.completed,
-              updatedAt: serverTimestamp(),
-            }).catch((err) =>
-              reportBackgroundWriteError(
-                err,
-                OperationType.UPDATE,
-                `lists/${listId}/items/${itemId}`
-              )
-            )
-          );
-        }
-        if (inLegacy) {
-          writePromises.push(
-            updateDoc(doc(db, 'items', itemId), {
-              completed: t.completed,
-              updatedAt: serverTimestamp(),
-            }).catch((err) =>
-              reportBackgroundWriteError(
-                err,
-                OperationType.UPDATE,
-                `items/${itemId}`
-              )
-            )
-          );
-        }
-      }
-      if (writePromises.length > 0) {
-        await Promise.all(writePromises);
-      } else {
-        void syncCloudFromServer(false);
-      }
-    } catch {
-      // ignore bridge errors on non-Android platforms
-    }
-  }, [syncCloudFromServer, reportBackgroundWriteError]);
+      reconcileInFlightRef.current = promise;
+      return promise;
+    },
+    [syncCloudFromServer, reportBackgroundWriteError]
+  );
 
   useEffect(() => {
-    if (!Capacitor.isNativePlatform() || !authReady) return;
-    void reconcileFromWidget();
+    if (!authReady) return;
+    void reconcileFromWidget(Boolean(uid));
   }, [authReady, uid, reconcileFromWidget]);
 
   useEffect(() => {
-    if (!Capacitor.isNativePlatform()) return;
-    const onVisibility = () => {
+    if (!authReady) return;
+    const handleForegroundSync = () => {
       if (document.visibilityState === 'visible') {
-        void reconcileFromWidget();
+        void reconcileFromWidget(Boolean(uid));
       }
     };
-    const onResume = () => {
-      void reconcileFromWidget();
+    const handleOnline = () => {
+      void reconcileFromWidget(Boolean(uid));
     };
-    document.addEventListener('visibilitychange', onVisibility);
-    document.addEventListener('resume', onResume);
-    window.addEventListener('focus', onResume);
+
+    document.addEventListener('visibilitychange', handleForegroundSync);
+    document.addEventListener('resume', handleForegroundSync);
+    window.addEventListener('focus', handleForegroundSync);
+    window.addEventListener('online', handleOnline);
     return () => {
-      document.removeEventListener('visibilitychange', onVisibility);
-      document.removeEventListener('resume', onResume);
-      window.removeEventListener('focus', onResume);
+      document.removeEventListener('visibilitychange', handleForegroundSync);
+      document.removeEventListener('resume', handleForegroundSync);
+      window.removeEventListener('focus', handleForegroundSync);
+      window.removeEventListener('online', handleOnline);
     };
-  }, [reconcileFromWidget]);
+  }, [authReady, uid, reconcileFromWidget]);
 
   // Handlers
   const handleSignIn = async () => {
@@ -2165,6 +2343,10 @@ export default function App() {
       updatedAt: now,
     };
     setCloudItems((prev) => [optimisticItem, ...prev]);
+    setSubItemsByList((prev) => ({
+      ...prev,
+      [targetList.id]: [optimisticItem, ...(prev[targetList.id] || [])],
+    }));
     setLastSyncedAt(now);
 
     void (async () => {
@@ -2199,6 +2381,7 @@ export default function App() {
   const handleToggleItemCompleted = async (item: ShoppingItem) => {
     const nextCompleted = !item.completed;
     const now = Date.now();
+    widgetToggleGuardsRef.current.delete(item.id);
     if (!user) {
       setDemoItems((prev) =>
         prev.map((i) =>
@@ -2306,6 +2489,25 @@ export default function App() {
         i.id === itemId ? { ...i, ...updates, updatedAt: now } : i
       )
     );
+    if (targetListId) {
+      setSubItemsByList((prev) => {
+        const listArr = prev[targetListId];
+        if (!listArr) return prev;
+        return {
+          ...prev,
+          [targetListId]: listArr.map((i) =>
+            i.id === itemId ? { ...i, ...updates, updatedAt: now } : i
+          ),
+        };
+      });
+    }
+    if (inLegacy) {
+      setLegacyItems((prev) =>
+        prev.map((i) =>
+          i.id === itemId ? { ...i, ...updates, updatedAt: now } : i
+        )
+      );
+    }
     setLastSyncedAt(now);
     void (async () => {
       if (targetListId && (inSub || !inLegacy)) {
@@ -2336,6 +2538,7 @@ export default function App() {
   };
 
   const handleDeleteItem = async (itemId: string) => {
+    widgetToggleGuardsRef.current.delete(itemId);
     if (!user) {
       setDemoItems((prev) => prev.filter((i) => i.id !== itemId));
       return;
@@ -2349,6 +2552,19 @@ export default function App() {
     const inLegacy = legacyItems.some((i) => i.id === itemId);
 
     setCloudItems((prev) => prev.filter((i) => i.id !== itemId));
+    if (targetListId) {
+      setSubItemsByList((prev) => {
+        const listArr = prev[targetListId];
+        if (!listArr) return prev;
+        return {
+          ...prev,
+          [targetListId]: listArr.filter((i) => i.id !== itemId),
+        };
+      });
+    }
+    if (inLegacy) {
+      setLegacyItems((prev) => prev.filter((i) => i.id !== itemId));
+    }
     void (async () => {
       if (targetListId && (inSub || !inLegacy)) {
         try {
@@ -2425,6 +2641,8 @@ export default function App() {
 
     setCloudLists((prev) => [...prev, duplicatedList]);
     setCloudItems((prev) => [...duplicatedItems, ...prev]);
+    setSubItemsByList((prev) => ({ ...prev, [newListId]: duplicatedItems }));
+    setLoadedSubListIds((prev) => ({ ...prev, [newListId]: true }));
     setSelectedListId(newListId);
 
     void (async () => {
@@ -2478,7 +2696,18 @@ export default function App() {
 
     const toRemove = [...purchasedItemsInView];
     const idsToRemove = new Set(toRemove.map((i) => i.id));
+    for (const id of idsToRemove) {
+      widgetToggleGuardsRef.current.delete(id);
+    }
     setCloudItems((prev) => prev.filter((i) => !idsToRemove.has(i.id)));
+    setSubItemsByList((prev) => {
+      const next: Record<string, ShoppingItem[]> = {};
+      for (const [lid, arr] of Object.entries(prev)) {
+        next[lid] = arr.filter((i) => !idsToRemove.has(i.id));
+      }
+      return next;
+    });
+    setLegacyItems((prev) => prev.filter((i) => !idsToRemove.has(i.id)));
     void (async () => {
       for (const item of toRemove) {
         const inSub = (subItemsByList[item.listId] || []).some(
@@ -3060,10 +3289,10 @@ export default function App() {
               </div>
             )}
 
-            {/* Focused Active List Top Bar: List Title (Left) + Three Dots Menu (Right) */}
+            {/* Focused Active List Top Bar: List Dropdown Switcher (Left) + Sync & Three Dots Menu (Right) */}
             <div className="bg-white dark:bg-stone-900 rounded-3xl border border-stone-200 dark:border-stone-800 p-3.5 sm:px-6 sm:py-5">
               <div className="flex items-center justify-between gap-2 sm:gap-3">
-                {/* Left: Active List Title & Metadata */}
+                {/* Left: Active List Dropdown Switcher & Metadata */}
                 <div className="flex items-center gap-3 min-w-0 flex-1">
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-stone-500 dark:text-stone-400">
@@ -3097,9 +3326,111 @@ export default function App() {
                       )}
                     </div>
 
-                    <h1 className="text-lg sm:text-2xl font-bold text-stone-900 dark:text-stone-100 break-words leading-snug mt-0.5">
-                      {activeList ? activeList.title : 'Загальний список'}
-                    </h1>
+                    <div
+                      className="relative inline-block max-w-full mt-0.5"
+                      ref={headerListMenuRef}
+                    >
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setHeaderListMenuOpen((prev) => !prev)
+                        }
+                        aria-expanded={headerListMenuOpen}
+                        aria-haspopup="listbox"
+                        title="Оберіть список покупок"
+                        className="inline-flex items-center gap-1.5 max-w-full -mx-2 px-2 py-0.5 rounded-xl hover:bg-stone-100/90 dark:hover:bg-stone-800/80 active:bg-stone-200/70 dark:active:bg-stone-800 transition-colors text-left"
+                      >
+                        <h1 className="text-lg sm:text-2xl font-bold text-stone-900 dark:text-stone-100 break-words leading-snug">
+                          {activeList ? activeList.title : 'Загальний список'}
+                        </h1>
+                        <ChevronDown
+                          className={`w-4 h-4 sm:w-5 sm:h-5 text-stone-500 dark:text-stone-400 shrink-0 transition-transform duration-150 ${
+                            headerListMenuOpen
+                              ? 'rotate-180 text-amber-600'
+                              : ''
+                          }`}
+                        />
+                      </button>
+
+                      {headerListMenuOpen && (
+                        <div
+                          role="listbox"
+                          aria-label="Списки покупок"
+                          className="absolute left-0 top-full mt-1.5 z-50 w-72 max-w-[calc(100vw-2.5rem)] max-h-80 overflow-y-auto rounded-2xl bg-white dark:bg-stone-900 border border-stone-200 dark:border-stone-700 shadow-2xl p-1.5 space-y-0.5"
+                        >
+                          {lists.map((list) => {
+                            const theme =
+                              LIST_COLORS[list.color] || LIST_COLORS.amber;
+                            const isActive = selectedListId === list.id;
+                            const count = items.filter(
+                              (i) => i.listId === list.id && !i.completed
+                            ).length;
+                            return (
+                              <button
+                                key={list.id}
+                                type="button"
+                                role="option"
+                                aria-selected={isActive}
+                                onClick={() => {
+                                  setSelectedListId(list.id);
+                                  setHeaderListMenuOpen(false);
+                                }}
+                                className={`w-full min-h-[42px] px-3 py-2 rounded-xl text-left text-sm flex items-center justify-between gap-2 transition-colors ${
+                                  isActive
+                                    ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200 font-semibold'
+                                    : 'text-stone-800 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 font-medium'
+                                }`}
+                              >
+                                <span className="flex items-center gap-2.5 min-w-0 flex-1">
+                                  <span
+                                    className={`w-2.5 h-2.5 rounded-full shrink-0 ${theme.dotClass}`}
+                                  />
+                                  <span className="truncate">{list.title}</span>
+                                </span>
+                                <span className="flex items-center gap-1.5 shrink-0">
+                                  <span className="text-xs font-mono tabular-nums text-stone-400 dark:text-stone-500">
+                                    {count}
+                                  </span>
+                                  {isActive && (
+                                    <Check className="w-4 h-4 text-amber-600 shrink-0" />
+                                  )}
+                                </span>
+                              </button>
+                            );
+                          })}
+
+                          <div className="my-1 border-t border-stone-100 dark:border-stone-800" />
+
+                          <button
+                            type="button"
+                            role="option"
+                            aria-selected={selectedListId === 'ALL'}
+                            onClick={() => {
+                              setSelectedListId('ALL');
+                              setHeaderListMenuOpen(false);
+                            }}
+                            className={`w-full min-h-[42px] px-3 py-2 rounded-xl text-left text-sm flex items-center justify-between gap-2 transition-colors ${
+                              selectedListId === 'ALL'
+                                ? 'bg-amber-50 dark:bg-amber-950/50 text-amber-900 dark:text-amber-200 font-semibold'
+                                : 'text-stone-800 dark:text-stone-200 hover:bg-stone-100 dark:hover:bg-stone-800 font-medium'
+                            }`}
+                          >
+                            <span className="flex items-center gap-2.5 min-w-0 flex-1">
+                              <Layers className="w-4 h-4 text-stone-500 dark:text-stone-400 shrink-0" />
+                              <span className="truncate">Загальний список</span>
+                            </span>
+                            <span className="flex items-center gap-1.5 shrink-0">
+                              <span className="text-xs font-mono tabular-nums text-stone-400 dark:text-stone-500">
+                                {items.filter((i) => !i.completed).length}
+                              </span>
+                              {selectedListId === 'ALL' && (
+                                <Check className="w-4 h-4 text-amber-600 shrink-0" />
+                              )}
+                            </span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
                   </div>
                 </div>
 
@@ -3577,77 +3908,12 @@ export default function App() {
               </div>
             )}
 
-            {/* True Floating Draggable '+' Action Button rendered via Portal */}
+            {/* Fixed Floating '+' Action Button rendered via Portal (aligned left / center / right via Settings) */}
             {typeof document !== 'undefined' &&
               createPortal(
                 <button
                   type="button"
-                  onPointerDown={(e) => {
-                    if (e.pointerType === 'mouse' && e.button !== 0) return;
-                    const rect = e.currentTarget.getBoundingClientRect();
-                    fabDragRef.current = {
-                      pointerId: e.pointerId,
-                      startClientX: e.clientX,
-                      startClientY: e.clientY,
-                      origX: rect.left,
-                      origY: rect.top,
-                      moved: false,
-                    };
-                    try {
-                      e.currentTarget.setPointerCapture(e.pointerId);
-                    } catch {
-                      // ignore
-                    }
-                  }}
-                  onPointerMove={(e) => {
-                    const drag = fabDragRef.current;
-                    if (!drag || drag.pointerId !== e.pointerId) return;
-                    const dx = e.clientX - drag.startClientX;
-                    const dy = e.clientY - drag.startClientY;
-                    if (!drag.moved && Math.hypot(dx, dy) > 8) {
-                      drag.moved = true;
-                    }
-                    if (drag.moved) {
-                      const nextX = Math.min(
-                        Math.max(12, drag.origX + dx),
-                        Math.max(12, window.innerWidth - 68)
-                      );
-                      const nextY = Math.min(
-                        Math.max(68, drag.origY + dy),
-                        Math.max(68, window.innerHeight - 84)
-                      );
-                      setFabPos({ x: nextX, y: nextY });
-                    }
-                  }}
-                  onPointerUp={(e) => {
-                    const drag = fabDragRef.current;
-                    if (!drag || drag.pointerId !== e.pointerId) return;
-                    fabDragRef.current = null;
-                    if (drag.moved) {
-                      const dx = e.clientX - drag.startClientX;
-                      const dy = e.clientY - drag.startClientY;
-                      const finalPos = {
-                        x: Math.min(
-                          Math.max(12, drag.origX + dx),
-                          Math.max(12, window.innerWidth - 68)
-                        ),
-                        y: Math.min(
-                          Math.max(68, drag.origY + dy),
-                          Math.max(68, window.innerHeight - 84)
-                        ),
-                      };
-                      setFabPos(finalPos);
-                      try {
-                        window.localStorage.setItem(
-                          STORAGE_FAB_POS_KEY,
-                          JSON.stringify(finalPos)
-                        );
-                      } catch {
-                        // ignore
-                      }
-                      return;
-                    }
-                    e.preventDefault();
+                  onClick={() => {
                     if (lists.length === 0) {
                       setEditingList(null);
                       setListModalOpen(true);
@@ -3656,26 +3922,23 @@ export default function App() {
                     setSelectedCategory('food');
                     setAddProductOpen(true);
                   }}
-                  onPointerCancel={() => {
-                    fabDragRef.current = null;
-                  }}
-                  style={
-                    fabPos
-                      ? {
-                          left: `${fabPos.x}px`,
-                          top: `${fabPos.y}px`,
-                          right: 'auto',
-                          bottom: 'auto',
-                        }
-                      : undefined
-                  }
                   aria-label={
                     lists.length === 0
                       ? 'Створити новий список'
                       : 'Додати новий продукт'
                   }
-                  title="Натисніть, щоб додати товар, або перетягніть кнопку у зручне місце"
-                  className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] md:bottom-8 right-5 z-40 w-14 h-14 rounded-full bg-amber-600 hover:bg-amber-700 active:scale-95 text-white shadow-xl shadow-amber-600/35 ring-2 ring-white/85 dark:ring-stone-900/85 flex items-center justify-center transition-colors touch-none select-none cursor-pointer"
+                  title={
+                    lists.length === 0
+                      ? 'Створити новий список'
+                      : 'Додати новий продукт'
+                  }
+                  className={`fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] md:bottom-8 z-40 w-14 h-14 rounded-full bg-amber-600 hover:bg-amber-700 active:scale-95 text-white shadow-xl shadow-amber-600/35 ring-2 ring-white/85 dark:ring-stone-900/85 flex items-center justify-center transition-all select-none cursor-pointer ${
+                    fabPosition === 'left'
+                      ? 'left-5'
+                      : fabPosition === 'center'
+                        ? 'left-1/2 -translate-x-1/2'
+                        : 'right-5'
+                  }`}
                 >
                   <Plus className="w-7 h-7 stroke-[2.75]" />
                 </button>,
@@ -3723,25 +3986,33 @@ export default function App() {
               }
 
               const newId = makeId('item');
-              setCloudItems((prev) => [
-                {
-                  id: newId,
-                  listId: targetList.id,
-                  ownerId: user.uid,
-                  memberIds: targetList.memberIds.slice(0, 10),
-                  name: keyword,
-                  quantity: '',
-                  category,
-                  completed: false,
-                  comment: '',
-                  photoUrl: '',
-                  priceMode: 'none',
-                  priceExact: 0,
-                  priceMin: 0,
-                  priceMax: 0,
-                },
+              const now = Date.now();
+              const optimisticItem: ShoppingItem = {
+                id: newId,
+                listId: targetList.id,
+                ownerId: user.uid,
+                memberIds: targetList.memberIds.slice(0, 10),
+                name: keyword,
+                quantity: '',
+                category,
+                completed: false,
+                comment: '',
+                photoUrl: '',
+                priceMode: 'none',
+                priceExact: 0,
+                priceMin: 0,
+                priceMax: 0,
+                updatedAt: now,
+              };
+              setCloudItems((prev) => [optimisticItem, ...prev]);
+              setSubItemsByList((prev) => ({
                 ...prev,
-              ]);
+                [targetList.id]: [
+                  optimisticItem,
+                  ...(prev[targetList.id] || []),
+                ],
+              }));
+              setLastSyncedAt(now);
               void (async () => {
                 try {
                   await setDoc(doc(db, 'lists', targetList.id, 'items', newId), {
@@ -3802,6 +4073,8 @@ export default function App() {
             onDeleteContact={handleDeleteFamilyContact}
             widgetSettings={widgetSettings}
             onUpdateWidgetSettings={handleUpdateWidgetSettings}
+            fabPosition={fabPosition}
+            onUpdateFabPosition={handleUpdateFabPosition}
             resetSignal={settingsResetTick}
             initialSubSection={initialSettingsSubSection}
             openWidgetSignal={widgetSettingsOpenTick}

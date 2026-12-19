@@ -31,6 +31,7 @@ import {
   CATEGORY_COLOR_PRESETS,
   CATEGORIES,
   WidgetSettings,
+  FabPosition,
 } from '../types';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 import { RoundedSelectField } from './RoundedSelectField';
@@ -49,6 +50,8 @@ interface FamilySectionProps {
   onDeleteContact?: (contactUid: string) => Promise<void>;
   widgetSettings: WidgetSettings;
   onUpdateWidgetSettings: (next: WidgetSettings) => void;
+  fabPosition: FabPosition;
+  onUpdateFabPosition: (pos: FabPosition) => void;
   resetSignal?: number;
   initialSubSection?: SettingsSubSection | null;
   openWidgetSignal?: number;
@@ -67,6 +70,8 @@ export const FamilySection: React.FC<FamilySectionProps> = ({
   onDeleteContact,
   widgetSettings,
   onUpdateWidgetSettings,
+  fabPosition,
+  onUpdateFabPosition,
   resetSignal = 0,
   initialSubSection = null,
   openWidgetSignal = 0,
@@ -311,8 +316,6 @@ export const FamilySection: React.FC<FamilySectionProps> = ({
     }
   };
 
-  const sharedListsCount = lists.filter((l) => l.isSharedWithFamily).length;
-
   const subSectionTitle =
     activeSubSection === 'categories'
       ? 'Категорії товарів'
@@ -377,8 +380,8 @@ export const FamilySection: React.FC<FamilySectionProps> = ({
                   <div className="text-sm sm:text-base font-bold text-stone-900 dark:text-stone-100">
                     Сімейний доступ
                   </div>
-                  <div className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 truncate tabular-nums">
-                    Приєднання за кодом · Спільних списків: {sharedListsCount}
+                  <div className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 truncate">
+                    Приєднання за кодом
                   </div>
                 </div>
               </div>
@@ -398,14 +401,53 @@ export const FamilySection: React.FC<FamilySectionProps> = ({
                   <div className="text-sm sm:text-base font-bold text-stone-900 dark:text-stone-100">
                     Налаштування віджету
                   </div>
-                  <div className="text-xs text-stone-500 dark:text-stone-400 mt-0.5 truncate tabular-nums">
-                    Прозорість {widgetSettings.opacity}% · Шрифт{' '}
-                    {widgetSettings.fontSizeSp} sp
-                  </div>
                 </div>
               </div>
               <ChevronRight className="w-5 h-5 text-stone-400 dark:text-stone-500 shrink-0" />
             </button>
+          </div>
+
+          {/* Fixed '+' Button Alignment Setting */}
+          <div className="bg-white dark:bg-stone-900 rounded-3xl border border-stone-200 dark:border-stone-800 p-4 sm:p-5 space-y-3">
+            <div className="flex items-center gap-3.5">
+              <div className="w-10 h-10 rounded-2xl bg-amber-600 text-white flex items-center justify-center shrink-0 shadow-xs">
+                <Plus className="w-5 h-5 stroke-[2.5]" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <div className="text-sm sm:text-base font-bold text-stone-900 dark:text-stone-100">
+                  Розташування кнопки «+»
+                </div>
+                <div className="text-xs text-stone-500 dark:text-stone-400 mt-0.5">
+                  Фіксована позиція кнопки додавання товару
+                </div>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5 p-1 rounded-2xl bg-stone-100 dark:bg-stone-800">
+              {(
+                [
+                  { value: 'left', label: 'Зліва' },
+                  { value: 'center', label: 'По центру' },
+                  { value: 'right', label: 'Справа' },
+                ] as Array<{ value: FabPosition; label: string }>
+              ).map((option) => {
+                const active = fabPosition === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    onClick={() => onUpdateFabPosition(option.value)}
+                    className={`min-h-[44px] px-2 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap ${
+                      active
+                        ? 'bg-amber-600 text-white shadow-xs'
+                        : 'text-stone-600 dark:text-stone-300 hover:text-stone-900 dark:hover:text-stone-100'
+                    }`}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
+            </div>
           </div>
         </>
       ) : (

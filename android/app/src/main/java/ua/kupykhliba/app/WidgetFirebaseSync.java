@@ -81,6 +81,7 @@ public final class WidgetFirebaseSync {
             return false;
         }
 
+        long startEpoch = WidgetStorage.getSyncEpoch(context);
         try {
             // 1. Fetch user's accessible lists
             JSONObject listsQuery = buildArrayContainsQuery("lists", "memberIds", auth.uid, 50);
@@ -202,7 +203,8 @@ public final class WidgetFirebaseSync {
             WidgetStorage.saveSyncedCloudData(
                 context,
                 listsJson.toString(),
-                finalItemsJson.toString()
+                finalItemsJson.toString(),
+                startEpoch
             );
             return true;
         } catch (Exception e) {
