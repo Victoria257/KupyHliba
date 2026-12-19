@@ -57634,7 +57634,7 @@ function App() {
 			const raw = window.localStorage.getItem(STORAGE_FAB_POS_KEY);
 			if (!raw) return null;
 			const parsed = JSON.parse(raw);
-			if (typeof parsed.x === "number" && typeof parsed.y === "number") return {
+			if (typeof parsed.x === "number" && Number.isFinite(parsed.x) && typeof parsed.y === "number" && Number.isFinite(parsed.y)) return {
 				x: parsed.x,
 				y: parsed.y
 			};
@@ -57643,21 +57643,110 @@ function App() {
 			return null;
 		}
 	});
+	const [viewportSize, setViewportSize] = (0, import_react.useState)(() => typeof window !== "undefined" ? {
+		w: window.innerWidth,
+		h: window.innerHeight
+	} : {
+		w: 390,
+		h: 844
+	});
+	const [isDraggingFab, setIsDraggingFab] = (0, import_react.useState)(false);
 	const fabDragRef = (0, import_react.useRef)(null);
+	const fabVisualRef = (0, import_react.useRef)(null);
+	const clampFabPosition = (0, import_react.useCallback)((x, y, w = window.innerWidth, h = window.innerHeight) => ({
+		x: Math.round(Math.min(Math.max(8, x), Math.max(8, w - 64))),
+		y: Math.round(Math.min(Math.max(64, y), Math.max(64, h - 76)))
+	}), []);
+	const persistFabPosition = (0, import_react.useCallback)((pos) => {
+		try {
+			window.localStorage.setItem(STORAGE_FAB_POS_KEY, JSON.stringify(pos));
+		} catch {}
+	}, []);
 	(0, import_react.useEffect)(() => {
 		if (!fabPos) return;
+		persistFabPosition(fabPos);
+	}, [fabPos, persistFabPosition]);
+	(0, import_react.useEffect)(() => {
 		const handleResize = () => {
-			setFabPos((prev) => {
-				if (!prev) return null;
-				return {
-					x: Math.min(Math.max(12, prev.x), Math.max(12, window.innerWidth - 68)),
-					y: Math.min(Math.max(68, prev.y), Math.max(68, window.innerHeight - 84))
-				};
+			setViewportSize({
+				w: window.innerWidth,
+				h: window.innerHeight
 			});
 		};
 		window.addEventListener("resize", handleResize);
 		return () => window.removeEventListener("resize", handleResize);
-	}, [fabPos]);
+	}, []);
+	(0, import_react.useEffect)(() => {
+		if (!isDraggingFab) return;
+		const finishDrag = (clientX, clientY) => {
+			const drag = fabDragRef.current;
+			if (!drag) {
+				setIsDraggingFab(false);
+				return;
+			}
+			fabDragRef.current = null;
+			setIsDraggingFab(false);
+			if (drag.moved) {
+				const finalRawX = typeof clientX === "number" ? drag.origX + (clientX - drag.startClientX) : drag.lastX;
+				const finalRawY = typeof clientY === "number" ? drag.origY + (clientY - drag.startClientY) : drag.lastY;
+				const finalPos = clampFabPosition(finalRawX, finalRawY);
+				setFabPos(finalPos);
+				persistFabPosition(finalPos);
+				return;
+			}
+			if (listsRef.current.length === 0) {
+				setEditingList(null);
+				setListModalOpen(true);
+			} else {
+				setSelectedCategory("food");
+				setAddProductOpen(true);
+			}
+		};
+		const handlePointerMove = (e) => {
+			const drag = fabDragRef.current;
+			if (!drag || drag.pointerId !== e.pointerId) return;
+			const dx = e.clientX - drag.startClientX;
+			const dy = e.clientY - drag.startClientY;
+			if (!drag.moved && Math.hypot(dx, dy) > 10) drag.moved = true;
+			if (drag.moved) {
+				const nextPos = clampFabPosition(drag.origX + dx, drag.origY + dy);
+				drag.lastX = nextPos.x;
+				drag.lastY = nextPos.y;
+				setFabPos(nextPos);
+			}
+		};
+		const handlePointerUp = (e) => {
+			const drag = fabDragRef.current;
+			if (!drag || drag.pointerId !== e.pointerId) return;
+			finishDrag(e.clientX, e.clientY);
+		};
+		const handlePointerCancel = (e) => {
+			const drag = fabDragRef.current;
+			if (!drag || drag.pointerId !== e.pointerId) return;
+			if (drag.moved) finishDrag();
+			else {
+				fabDragRef.current = null;
+				setIsDraggingFab(false);
+			}
+		};
+		const handleTouchMove = (e) => {
+			if (fabDragRef.current) e.preventDefault();
+		};
+		window.addEventListener("pointermove", handlePointerMove);
+		window.addEventListener("pointerup", handlePointerUp);
+		window.addEventListener("pointercancel", handlePointerCancel);
+		window.addEventListener("touchmove", handleTouchMove, { passive: false });
+		return () => {
+			window.removeEventListener("pointermove", handlePointerMove);
+			window.removeEventListener("pointerup", handlePointerUp);
+			window.removeEventListener("pointercancel", handlePointerCancel);
+			window.removeEventListener("touchmove", handleTouchMove);
+		};
+	}, [
+		isDraggingFab,
+		clampFabPosition,
+		persistFabPosition
+	]);
 	const [completedExpanded, setCompletedExpanded] = (0, import_react.useState)(() => {
 		try {
 			return window.localStorage.getItem("kupykhliba_completed_expanded_v1") !== "false";
@@ -59747,78 +59836,58 @@ function App() {
 									})
 								]
 							}),
-							typeof document !== "undefined" && (0, import_react_dom.createPortal)(/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-								type: "button",
-								onPointerDown: (e) => {
-									if (e.pointerType === "mouse" && e.button !== 0) return;
-									const rect = e.currentTarget.getBoundingClientRect();
-									fabDragRef.current = {
-										pointerId: e.pointerId,
-										startClientX: e.clientX,
-										startClientY: e.clientY,
-										origX: rect.left,
-										origY: rect.top,
-										moved: false
-									};
-									try {
-										e.currentTarget.setPointerCapture(e.pointerId);
-									} catch {}
-								},
-								onPointerMove: (e) => {
-									const drag = fabDragRef.current;
-									if (!drag || drag.pointerId !== e.pointerId) return;
-									const dx = e.clientX - drag.startClientX;
-									const dy = e.clientY - drag.startClientY;
-									if (!drag.moved && Math.hypot(dx, dy) > 8) drag.moved = true;
-									if (drag.moved) {
-										const nextX = Math.min(Math.max(12, drag.origX + dx), Math.max(12, window.innerWidth - 68));
-										const nextY = Math.min(Math.max(68, drag.origY + dy), Math.max(68, window.innerHeight - 84));
-										setFabPos({
-											x: nextX,
-											y: nextY
-										});
-									}
-								},
-								onPointerUp: (e) => {
-									const drag = fabDragRef.current;
-									if (!drag || drag.pointerId !== e.pointerId) return;
-									fabDragRef.current = null;
-									if (drag.moved) {
-										const dx = e.clientX - drag.startClientX;
-										const dy = e.clientY - drag.startClientY;
-										const finalPos = {
-											x: Math.min(Math.max(12, drag.origX + dx), Math.max(12, window.innerWidth - 68)),
-											y: Math.min(Math.max(68, drag.origY + dy), Math.max(68, window.innerHeight - 84))
+							typeof document !== "undefined" && (0, import_react_dom.createPortal)((() => {
+								const displayFabPos = fabPos ? clampFabPosition(fabPos.x, fabPos.y, viewportSize.w, viewportSize.h) : null;
+								return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "button",
+									onPointerDown: (e) => {
+										if (e.pointerType === "mouse" && e.button !== 0) return;
+										const visualRect = fabVisualRef.current?.getBoundingClientRect();
+										const buttonRect = e.currentTarget.getBoundingClientRect();
+										const origX = visualRect ? visualRect.left : buttonRect.left + 12;
+										const origY = visualRect ? visualRect.top : buttonRect.top + 12;
+										fabDragRef.current = {
+											pointerId: e.pointerId,
+											startClientX: e.clientX,
+											startClientY: e.clientY,
+											origX,
+											origY,
+											lastX: origX,
+											lastY: origY,
+											moved: false
 										};
-										setFabPos(finalPos);
+										setIsDraggingFab(true);
 										try {
-											window.localStorage.setItem(STORAGE_FAB_POS_KEY, JSON.stringify(finalPos));
+											e.currentTarget.setPointerCapture(e.pointerId);
 										} catch {}
-										return;
-									}
-									e.preventDefault();
-									if (lists.length === 0) {
-										setEditingList(null);
-										setListModalOpen(true);
-										return;
-									}
-									setSelectedCategory("food");
-									setAddProductOpen(true);
-								},
-								onPointerCancel: () => {
-									fabDragRef.current = null;
-								},
-								style: fabPos ? {
-									left: `${fabPos.x}px`,
-									top: `${fabPos.y}px`,
-									right: "auto",
-									bottom: "auto"
-								} : void 0,
-								"aria-label": lists.length === 0 ? "Створити новий список" : "Додати новий продукт",
-								title: "Натисніть, щоб додати товар, або перетягніть кнопку у зручне місце",
-								className: "fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] md:bottom-8 right-5 z-40 w-14 h-14 rounded-full bg-amber-600 hover:bg-amber-700 active:scale-95 text-white shadow-xl shadow-amber-600/35 ring-2 ring-white/85 dark:ring-stone-900/85 flex items-center justify-center transition-colors touch-none select-none cursor-pointer",
-								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Plus, { className: "w-7 h-7 stroke-[2.75]" })
-							}), document.body)
+									},
+									onContextMenu: (e) => e.preventDefault(),
+									onKeyDown: (e) => {
+										if (e.key === "Enter" || e.key === " ") {
+											e.preventDefault();
+											if (lists.length === 0) {
+												setEditingList(null);
+												setListModalOpen(true);
+											} else {
+												setSelectedCategory("food");
+												setAddProductOpen(true);
+											}
+										}
+									},
+									style: displayFabPos ? {
+										left: `${displayFabPos.x - 12}px`,
+										top: `${displayFabPos.y - 12}px`
+									} : void 0,
+									"aria-label": lists.length === 0 ? "Створити новий список" : "Додати новий продукт",
+									title: "Натисніть, щоб додати товар, або перетягніть кнопку у зручне місце",
+									className: `group fixed z-40 w-20 h-20 p-3 rounded-full bg-transparent flex items-center justify-center touch-none select-none cursor-pointer ${displayFabPos ? "" : "bottom-[calc(4.5rem+env(safe-area-inset-bottom))] md:bottom-5 right-2"}`,
+									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+										ref: fabVisualRef,
+										className: "pointer-events-none w-14 h-14 rounded-full bg-amber-600 group-hover:bg-amber-700 group-active:scale-95 text-white shadow-xl shadow-amber-600/35 ring-2 ring-white/85 dark:ring-stone-900/85 flex items-center justify-center transition-all",
+										children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Plus, { className: "w-7 h-7 stroke-[2.75]" })
+									})
+								});
+							})(), document.body)
 						]
 					}),
 					activeSection === "whitelist" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(CatalogSection, {
