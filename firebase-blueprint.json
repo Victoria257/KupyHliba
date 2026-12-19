@@ -247,6 +247,70 @@
         "createdAt",
         "updatedAt"
       ]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Public non-PII display name profile so shared list members can recognize each other without exposing emails.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the user"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Public display name shown to family members"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp"
+        }
+      },
+      "required": ["uid", "displayName", "updatedAt"]
+    },
+    "FamilyContact": {
+      "title": "FamilyContact",
+      "description": "Saved family or friend collaborator remembered for one-tap list sharing without resending invite codes.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the user who owns this saved contact list"
+        },
+        "contactUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the remembered family member"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name or custom nickname for this contact"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp"
+        }
+      },
+      "required": ["ownerId", "contactUid", "name", "createdAt", "updatedAt"]
     }
   },
   "firestore": {
@@ -265,6 +329,14 @@
     "/catalog/{catalogId}": {
       "schema": { "$ref": "#/entities/CatalogProduct" },
       "description": "Favorite quality products (whitelist) and forbidden products (blacklist)"
+    },
+    "/userProfiles/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Non-PII display name lookup by exact UID (no list queries)"
+    },
+    "/users/{userId}/contacts/{contactId}": {
+      "schema": { "$ref": "#/entities/FamilyContact" },
+      "description": "Private saved contacts per user for instant list sharing"
     }
   }
 }

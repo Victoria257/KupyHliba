@@ -121,6 +121,26 @@ service cloud.firestore {
         data.updatedAt is timestamp;
     }
 
+    // Validation Blueprint: UserProfile (non-PII display name only)
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80 &&
+        data.updatedAt is timestamp;
+    }
+
+    // Validation Blueprint: FamilyContact
+    function isValidFamilyContact(data) {
+      return data.keys().hasAll(['ownerId', 'contactUid', 'name', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'contactUid', 'name', 'createdAt', 'updatedAt']) &&
+        isValidId(data.ownerId) &&
+        isValidId(data.contactUid) &&
+        data.name is string && data.name.size() >= 1 && data.name.size() <= 80 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
     // Collection: /lists/{listId}
     match /lists/{listId} {
       allow get: if isSignedIn() && isValidId(listId) && (
@@ -151,6 +171,7 @@ service cloud.firestore {
           // Action 1: Owner edits list details or family sharing settings
           (
             existing().ownerId == request.auth.uid &&
+            existing().ownerId in incoming().memberIds &&
             incoming().diff(existing()).affectedKeys().hasOnly([
               'title', 'color', 'isSharedWithFamily', 'familyTags', 'memberIds', 'updatedAt'
             ])
@@ -313,6 +334,65 @@ service cloud.firestore {
       allow delete: if isVerifiedUser() &&
         isValidId(catalogId) &&
         existing().ownerId == request.auth.uid;
+    }
+
+    // Collection: /userProfiles/{userId} (Non-PII display name lookup only; no list scraping)
+    match /userProfiles/{userId} {
+      allow get: if isSignedIn() && isValidId(userId);
+
+      allow list: if false;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == request.auth.uid &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'updatedAt']);
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(userId) &&
+        request.auth.uid == userId;
+    }
+
+    // Subcollection: /users/{userId}/contacts/{contactId} (Strictly private saved family contacts)
+    match /users/{userId}/contacts/{contactId} {
+      allow get: if isSignedIn() && isValidId(userId) && isValidId(contactId) && request.auth.uid == userId;
+
+      allow list: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidId(contactId) &&
+        request.auth.uid == userId &&
+        isValidFamilyContact(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().contactUid == contactId &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidId(contactId) &&
+        request.auth.uid == userId &&
+        isValidFamilyContact(incoming()) &&
+        incoming().ownerId == existing().ownerId &&
+        incoming().contactUid == existing().contactUid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'updatedAt']);
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidId(contactId) &&
+        request.auth.uid == userId;
     }
   }
 }

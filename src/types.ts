@@ -15,6 +15,13 @@ export interface ShoppingList {
   memberIds: string[];
 }
 
+export interface FamilyContact {
+  id: string;
+  ownerId: string;
+  contactUid: string;
+  name: string;
+}
+
 export interface ShoppingItem {
   id: string;
   listId: string;

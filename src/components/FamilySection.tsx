@@ -21,9 +21,11 @@ import {
   ChevronRight,
   ChevronLeft,
   RefreshCw,
+  UserCheck,
 } from 'lucide-react';
 import {
   ShoppingList,
+  FamilyContact,
   LIST_COLORS,
   CategoryMeta,
   CATEGORY_COLOR_PRESETS,
@@ -38,9 +40,13 @@ type SettingsSubSection = 'categories' | 'family' | 'widget';
 interface FamilySectionProps {
   lists: ShoppingList[];
   categories: CategoryMeta[];
+  familyContacts?: FamilyContact[];
+  currentUserId?: string;
   onUpdateCategories: (nextCategories: CategoryMeta[]) => void;
   onJoinListByCode: (code: string) => Promise<{ ok: boolean; message: string }>;
   onOpenListSettings: (list: ShoppingList) => void;
+  onRenameContact?: (contactUid: string, nextName: string) => Promise<void>;
+  onDeleteContact?: (contactUid: string) => Promise<void>;
   widgetSettings: WidgetSettings;
   onUpdateWidgetSettings: (next: WidgetSettings) => void;
   resetSignal?: number;
@@ -52,9 +58,13 @@ interface FamilySectionProps {
 export const FamilySection: React.FC<FamilySectionProps> = ({
   lists,
   categories,
+  familyContacts = [],
+  currentUserId,
   onUpdateCategories,
   onJoinListByCode,
   onOpenListSettings,
+  onRenameContact,
+  onDeleteContact,
   widgetSettings,
   onUpdateWidgetSettings,
   resetSignal = 0,
@@ -120,6 +130,10 @@ export const FamilySection: React.FC<FamilySectionProps> = ({
     text: string;
   } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [editingContactUid, setEditingContactUid] = useState<string | null>(
+    null
+  );
+  const [editingContactName, setEditingContactName] = useState('');
 
   const displayedCategories = dragOrder ?? categories;
 
@@ -634,6 +648,115 @@ export const FamilySection: React.FC<FamilySectionProps> = ({
                 )}
               </div>
 
+              {/* Saved Family Contacts for Instant Sharing */}
+              <div className="bg-white dark:bg-stone-900 rounded-3xl border border-stone-200 dark:border-stone-800 p-4 sm:p-6 space-y-3.5">
+                <div className="flex items-center gap-2.5">
+                  <UserCheck className="w-5 h-5 text-emerald-600 shrink-0" />
+                  <h3 className="text-base font-bold text-stone-900 dark:text-stone-100">
+                    Збережені люди для швидкого доступу
+                  </h3>
+                </div>
+                <p className="text-xs text-stone-500 dark:text-stone-400">
+                  Усі, з ким ви вже ділилися хоча б раз, зберігаються тут. При створенні нового списку просто відмітьте потрібних людей — вони побачать його одразу без кодів.
+                </p>
+
+                {familyContacts.length === 0 ? (
+                  <div className="p-3.5 rounded-2xl bg-stone-50 dark:bg-stone-800/50 border border-stone-200/80 dark:border-stone-700/60 text-xs text-stone-500 dark:text-stone-400">
+                    Поки що тут порожньо. Після першого підключення списку за кодом людина з’явиться у цьому списку автоматично.
+                  </div>
+                ) : (
+                  <div className="divide-y divide-stone-100 dark:divide-stone-800 rounded-2xl border border-stone-200 dark:border-stone-800 overflow-hidden">
+                    {familyContacts.map((contact) => {
+                      const isEditing =
+                        editingContactUid === contact.contactUid;
+                      return (
+                        <div
+                          key={contact.contactUid}
+                          className="p-3 sm:p-3.5 flex items-center justify-between gap-2.5 bg-white dark:bg-stone-900"
+                        >
+                          {isEditing ? (
+                            <div className="flex-1 flex flex-wrap items-center gap-2 min-w-0">
+                              <input
+                                type="text"
+                                maxLength={80}
+                                autoFocus
+                                value={editingContactName}
+                                onChange={(e) =>
+                                  setEditingContactName(e.target.value)
+                                }
+                                placeholder="Ім’я контакту..."
+                                className="flex-1 min-w-[140px] h-9 px-3 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 text-xs text-stone-900 dark:text-stone-100"
+                              />
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  const clean = editingContactName.trim();
+                                  if (clean && onRenameContact) {
+                                    await onRenameContact(
+                                      contact.contactUid,
+                                      clean
+                                    );
+                                  }
+                                  setEditingContactUid(null);
+                                }}
+                                className="h-9 px-3 rounded-xl bg-emerald-600 text-white text-xs font-semibold shrink-0"
+                              >
+                                Зберегти
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setEditingContactUid(null)}
+                                className="h-9 px-2.5 rounded-xl border border-stone-300 dark:border-stone-700 text-xs shrink-0"
+                              >
+                                Скасувати
+                              </button>
+                            </div>
+                          ) : (
+                            <>
+                              <div className="flex items-center gap-2.5 min-w-0 flex-1">
+                                <span className="w-8 h-8 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 flex items-center justify-center text-xs font-bold shrink-0">
+                                  {contact.name.slice(0, 1).toUpperCase()}
+                                </span>
+                                <span className="text-sm font-semibold text-stone-900 dark:text-stone-100 truncate">
+                                  {contact.name}
+                                </span>
+                              </div>
+                              <div className="flex items-center gap-1 shrink-0">
+                                {onRenameContact && (
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setEditingContactUid(contact.contactUid);
+                                      setEditingContactName(contact.name);
+                                    }}
+                                    className="min-h-[36px] px-2.5 rounded-xl text-xs font-medium text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 flex items-center gap-1"
+                                  >
+                                    <Pencil className="w-3.5 h-3.5" />
+                                    <span>Змінити</span>
+                                  </button>
+                                )}
+                                {onDeleteContact && (
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void onDeleteContact(contact.contactUid)
+                                    }
+                                    aria-label="Видалити контакт"
+                                    className="min-w-[36px] min-h-[36px] rounded-xl text-stone-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center justify-center"
+                                  >
+                                    <Trash2 className="w-4 h-4" />
+                                  </button>
+                                )}
+                              </div>
+                            </>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+
               {/* Lists Family Access Overview */}
               <div className="space-y-3">
                 <div className="flex items-center gap-2 px-1">
@@ -646,6 +769,23 @@ export const FamilySection: React.FC<FamilySectionProps> = ({
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                   {lists.map((list) => {
                     const theme = LIST_COLORS[list.color] || LIST_COLORS.amber;
+                    const memberNames = (list.memberIds || [])
+                      .filter((id) => id && id !== currentUserId)
+                      .map((id) => {
+                        if (id === list.ownerId && list.ownerName) {
+                          return list.ownerName;
+                        }
+                        return (
+                          familyContacts.find((c) => c.contactUid === id)
+                            ?.name || 'Учасник'
+                        );
+                      });
+                    const accessSummary =
+                      memberNames.length > 0
+                        ? memberNames.join(', ')
+                        : list.familyTags.length > 0
+                          ? list.familyTags.join(', ')
+                          : 'Відкрито за кодом';
                     return (
                       <div
                         key={list.id}
@@ -665,10 +805,7 @@ export const FamilySection: React.FC<FamilySectionProps> = ({
                                   <>
                                     <Unlock className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
                                     <span className="break-words">
-                                      Спільний доступ:{' '}
-                                      {list.familyTags.length > 0
-                                        ? list.familyTags.join(', ')
-                                        : 'Вся сім’я'}
+                                      Спільний доступ: {accessSummary}
                                     </span>
                                   </>
                                 ) : (

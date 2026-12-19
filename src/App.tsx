@@ -60,6 +60,7 @@ import {
   ShoppingList,
   ShoppingItem,
   CatalogProduct,
+  FamilyContact,
   CategoryKey,
   CategoryMeta,
   ListColorKey,
@@ -322,6 +323,7 @@ interface CachedCloudState {
   lists: ShoppingList[];
   items: ShoppingItem[];
   catalog: CatalogProduct[];
+  contacts?: FamilyContact[];
   selectedListId?: string;
 }
 
@@ -356,6 +358,7 @@ function loadCachedCloudState(uid: string): CachedCloudState | null {
       lists: Array.isArray(parsed.lists) ? parsed.lists : [],
       items: Array.isArray(parsed.items) ? parsed.items : [],
       catalog: Array.isArray(parsed.catalog) ? parsed.catalog : [],
+      contacts: Array.isArray(parsed.contacts) ? parsed.contacts : [],
       selectedListId:
         typeof parsed.selectedListId === 'string'
           ? parsed.selectedListId
@@ -379,6 +382,24 @@ function saveCachedCloudState(uid: string, state: CachedCloudState) {
 
 function makeId(prefix: string): string {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function sanitizePublicName(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed) return '';
+  const withoutEmailDomain = trimmed.includes('@')
+    ? trimmed.split('@')[0].trim()
+    : trimmed;
+  return withoutEmailDomain.slice(0, 80);
+}
+
+function buildPublicDisplayName(firebaseUser: User): string {
+  const fromDisplay = sanitizePublicName(firebaseUser.displayName);
+  if (fromDisplay) return fromDisplay;
+  const fromEmailPrefix = sanitizePublicName(firebaseUser.email);
+  if (fromEmailPrefix) return fromEmailPrefix;
+  return 'Учасник';
 }
 
 function extractUpdatedAtMs(val: unknown): number {
@@ -552,9 +573,13 @@ export default function App() {
   const [cloudCatalog, setCloudCatalog] = useState<CatalogProduct[]>(
     () => initialCloudCache?.catalog ?? []
   );
+  const [familyContacts, setFamilyContacts] = useState<FamilyContact[]>(
+    () => initialCloudCache?.contacts ?? []
+  );
   const [cloudListsLoaded, setCloudListsLoaded] = useState(false);
   const [cloudItemsLoaded, setCloudItemsLoaded] = useState(false);
   const [cloudCatalogLoaded, setCloudCatalogLoaded] = useState(false);
+  const [cloudContactsLoaded, setCloudContactsLoaded] = useState(false);
   const [subItemsByList, setSubItemsByList] = useState<
     Record<string, ShoppingItem[]>
   >({});
@@ -565,6 +590,9 @@ export default function App() {
   >({});
   const migratedLegacyIdsRef = useRef<Set<string>>(new Set());
   const syncedLegacyMembersRef = useRef<Record<string, string>>({});
+  const syncedProfileRef = useRef<string>('');
+  const discoveredContactAttemptRef = useRef<Set<string>>(new Set());
+  const upgradedContactAttemptRef = useRef<Set<string>>(new Set());
 
   const [demoLists, setDemoLists] = useState<ShoppingList[]>(
     () => initialLocalState.lists
@@ -693,6 +721,7 @@ export default function App() {
           setCloudLists(cached.lists);
           setCloudItems(cached.items);
           setCloudCatalog(cached.catalog);
+          setFamilyContacts(cached.contacts ?? []);
           if (cached.selectedListId) {
             setSelectedListId(cached.selectedListId);
           }
@@ -702,12 +731,17 @@ export default function App() {
         setCloudListsLoaded(false);
         setCloudItemsLoaded(false);
         setCloudCatalogLoaded(false);
+        setCloudContactsLoaded(false);
+        setFamilyContacts([]);
         setSubItemsByList({});
         setLegacyItems([]);
         setLegacyItemsLoaded(false);
         setLoadedSubListIds({});
         migratedLegacyIdsRef.current.clear();
         syncedLegacyMembersRef.current = {};
+        syncedProfileRef.current = '';
+        discoveredContactAttemptRef.current.clear();
+        upgradedContactAttemptRef.current.clear();
       }
     });
 
@@ -814,12 +848,163 @@ export default function App() {
       (err) => handleFirestoreError(err, OperationType.LIST, 'catalog')
     );
 
+    const contactsQuery = query(
+      collection(db, 'users', uid, 'contacts'),
+      limit(50)
+    );
+    const unsubContacts = onSnapshot(
+      contactsQuery,
+      (snap) => {
+        const loaded: FamilyContact[] = snap.docs.map((d) => {
+          const data = d.data();
+          return {
+            id: d.id,
+            ownerId: typeof data.ownerId === 'string' ? data.ownerId : uid,
+            contactUid:
+              typeof data.contactUid === 'string' ? data.contactUid : d.id,
+            name:
+              typeof data.name === 'string' && data.name.trim()
+                ? data.name.trim()
+                : 'Учасник',
+          };
+        });
+        setFamilyContacts(loaded);
+        setCloudContactsLoaded(true);
+      },
+      (err) =>
+        handleFirestoreError(err, OperationType.LIST, `users/${uid}/contacts`)
+    );
+
     return () => {
       unsubLists();
       unsubLegacyItems();
       unsubCatalog();
+      unsubContacts();
     };
   }, [authReady, uid]);
+
+  // Publish non-PII public display name so shared family members can recognize us by UID
+  const ensureOwnPublicProfile = useCallback(async (firebaseUser: User) => {
+    const publicName = buildPublicDisplayName(firebaseUser);
+    const key = `${firebaseUser.uid}:${publicName}`;
+    if (syncedProfileRef.current === key) return;
+    syncedProfileRef.current = key;
+    try {
+      const profileRef = doc(db, 'userProfiles', firebaseUser.uid);
+      const snap = await getDoc(profileRef);
+      if (!snap.exists()) {
+        await setDoc(profileRef, {
+          uid: firebaseUser.uid,
+          displayName: publicName,
+          updatedAt: serverTimestamp(),
+        });
+      } else if (snap.data()?.displayName !== publicName) {
+        await updateDoc(profileRef, {
+          displayName: publicName,
+          updatedAt: serverTimestamp(),
+        });
+      }
+    } catch {
+      syncedProfileRef.current = '';
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!authReady || !user) return;
+    void ensureOwnPublicProfile(user);
+  }, [authReady, user, ensureOwnPublicProfile]);
+
+  // Auto-remember people from any shared list so subsequent lists can be shared with a single tap
+  useEffect(() => {
+    if (!authReady || !uid || !cloudListsLoaded || !cloudContactsLoaded) return;
+
+    const existingByUid = new Map(
+      familyContacts.map((c) => [c.contactUid, c])
+    );
+    const candidates = new Map<string, string>();
+
+    for (const list of cloudLists) {
+      if (list.ownerId && list.ownerId !== uid) {
+        const ownerFallback =
+          sanitizePublicName(list.ownerName) ||
+          `Учасник (${list.title.slice(0, 24)})`;
+        if (!candidates.has(list.ownerId)) {
+          candidates.set(list.ownerId, ownerFallback);
+        }
+      }
+      for (const memberUid of list.memberIds || []) {
+        if (!memberUid || memberUid === uid) continue;
+        if (!candidates.has(memberUid)) {
+          const fallback =
+            list.ownerId === memberUid
+              ? sanitizePublicName(list.ownerName) ||
+                `Учасник (${list.title.slice(0, 24)})`
+              : `Учасник (${list.title.slice(0, 24)})`;
+          candidates.set(memberUid, fallback);
+        }
+      }
+    }
+
+    for (const [otherUid, fallbackName] of candidates.entries()) {
+      if (!/^[a-zA-Z0-9_-]{1,128}$/.test(otherUid)) continue;
+      const attemptKey = `${uid}:${otherUid}`;
+      const existing = existingByUid.get(otherUid);
+
+      if (!existing) {
+        if (discoveredContactAttemptRef.current.has(attemptKey)) continue;
+        discoveredContactAttemptRef.current.add(attemptKey);
+        void (async () => {
+          try {
+            let resolvedName = fallbackName;
+            const profileSnap = await getDoc(
+              doc(db, 'userProfiles', otherUid)
+            ).catch(() => null);
+            const fromProfile = sanitizePublicName(
+              profileSnap?.data()?.displayName
+            );
+            if (fromProfile) {
+              resolvedName = fromProfile;
+            }
+            const finalName = resolvedName.slice(0, 80) || 'Учасник';
+            await setDoc(doc(db, 'users', uid, 'contacts', otherUid), {
+              ownerId: uid,
+              contactUid: otherUid,
+              name: finalName,
+              createdAt: serverTimestamp(),
+              updatedAt: serverTimestamp(),
+            });
+          } catch {
+            // ignore transient discovery failure
+          }
+        })();
+      } else if (existing.name.startsWith('Учасник')) {
+        if (upgradedContactAttemptRef.current.has(attemptKey)) continue;
+        upgradedContactAttemptRef.current.add(attemptKey);
+        void (async () => {
+          try {
+            const profileSnap = await getDoc(
+              doc(db, 'userProfiles', otherUid)
+            ).catch(() => null);
+            const realName = sanitizePublicName(
+              profileSnap?.data()?.displayName
+            );
+            if (
+              realName &&
+              !realName.startsWith('Учасник') &&
+              realName !== existing.name
+            ) {
+              await updateDoc(doc(db, 'users', uid, 'contacts', otherUid), {
+                name: realName.slice(0, 80),
+                updatedAt: serverTimestamp(),
+              });
+            }
+          } catch {
+            // ignore transient upgrade failure
+          }
+        })();
+      }
+    }
+  }, [authReady, uid, cloudListsLoaded, cloudContactsLoaded, cloudLists, familyContacts]);
 
   const cloudListIdsKey = useMemo(
     () =>
@@ -1262,6 +1447,7 @@ export default function App() {
       lists: cloudLists,
       items: cloudItems,
       catalog: cloudCatalog,
+      contacts: familyContacts,
       selectedListId,
     });
   }, [
@@ -1269,6 +1455,7 @@ export default function App() {
     cloudLists,
     cloudItems,
     cloudCatalog,
+    familyContacts,
     selectedListId,
     cloudListsLoaded,
     cloudItemsLoaded,
@@ -2289,6 +2476,7 @@ export default function App() {
     color: ListColorKey;
     isSharedWithFamily: boolean;
     familyTags: string[];
+    memberIds?: string[];
   }) => {
     if (!user) {
       if (editingList) {
@@ -2298,7 +2486,10 @@ export default function App() {
       } else {
         const newList: ShoppingList = {
           id: makeId('list'),
-          ...data,
+          title: data.title,
+          color: data.color,
+          isSharedWithFamily: data.isSharedWithFamily,
+          familyTags: data.familyTags,
           ownerId: 'local_user',
           ownerName: 'Я',
           memberIds: ['local_user'],
@@ -2310,9 +2501,39 @@ export default function App() {
     }
 
     if (editingList) {
+      if (editingList.ownerId !== user.uid) {
+        showSyncToast(
+          false,
+          'Налаштування та доступ цього списку може змінювати лише його власник'
+        );
+        return;
+      }
       const targetId = editingList.id;
+      const baseMembers = Array.isArray(data.memberIds)
+        ? data.memberIds
+        : editingList.memberIds;
+      const nextMemberIds = data.isSharedWithFamily
+        ? Array.from(
+            new Set([
+              editingList.ownerId,
+              ...baseMembers.filter((id) => id && id !== editingList.ownerId),
+            ])
+          ).slice(0, 10)
+        : [editingList.ownerId];
+
       setCloudLists((prev) =>
-        prev.map((l) => (l.id === targetId ? { ...l, ...data } : l))
+        prev.map((l) =>
+          l.id === targetId
+            ? {
+                ...l,
+                title: data.title,
+                color: data.color,
+                isSharedWithFamily: data.isSharedWithFamily,
+                familyTags: data.familyTags,
+                memberIds: nextMemberIds,
+              }
+            : l
+        )
       );
       void (async () => {
         try {
@@ -2321,6 +2542,7 @@ export default function App() {
             color: data.color,
             isSharedWithFamily: data.isSharedWithFamily,
             familyTags: data.familyTags,
+            memberIds: nextMemberIds,
             updatedAt: serverTimestamp(),
           });
         } catch (err) {
@@ -2333,16 +2555,26 @@ export default function App() {
       })();
     } else {
       const newId = makeId('list');
-      const ownerName = (user.displayName || user.email || 'Власник').slice(
-        0,
-        80
-      );
+      const ownerName = buildPublicDisplayName(user);
+      const baseMembers = Array.isArray(data.memberIds) ? data.memberIds : [];
+      const nextMemberIds = data.isSharedWithFamily
+        ? Array.from(
+            new Set([
+              user.uid,
+              ...baseMembers.filter((id) => id && id !== user.uid),
+            ])
+          ).slice(0, 10)
+        : [user.uid];
+
       const newList: ShoppingList = {
         id: newId,
-        ...data,
+        title: data.title,
+        color: data.color,
+        isSharedWithFamily: data.isSharedWithFamily,
+        familyTags: data.familyTags,
         ownerId: user.uid,
         ownerName,
-        memberIds: [user.uid],
+        memberIds: nextMemberIds,
       };
       setCloudLists((prev) => [...prev, newList]);
       setSelectedListId(newId);
@@ -2355,7 +2587,7 @@ export default function App() {
             ownerName,
             isSharedWithFamily: data.isSharedWithFamily,
             familyTags: data.familyTags,
-            memberIds: [user.uid],
+            memberIds: nextMemberIds,
             createdAt: serverTimestamp(),
             updatedAt: serverTimestamp(),
           });
@@ -2363,6 +2595,47 @@ export default function App() {
           handleFirestoreError(err, OperationType.CREATE, `lists/${newId}`);
         }
       })();
+    }
+  };
+
+  const handleRenameFamilyContact = async (
+    contactUid: string,
+    nextName: string
+  ) => {
+    const clean = nextName.trim().slice(0, 80);
+    if (!clean || !user) return;
+    setFamilyContacts((prev) =>
+      prev.map((c) =>
+        c.contactUid === contactUid ? { ...c, name: clean } : c
+      )
+    );
+    try {
+      await updateDoc(doc(db, 'users', user.uid, 'contacts', contactUid), {
+        name: clean,
+        updatedAt: serverTimestamp(),
+      });
+    } catch (err) {
+      reportBackgroundWriteError(
+        err,
+        OperationType.UPDATE,
+        `users/${user.uid}/contacts/${contactUid}`
+      );
+    }
+  };
+
+  const handleDeleteFamilyContact = async (contactUid: string) => {
+    if (!user) return;
+    setFamilyContacts((prev) =>
+      prev.filter((c) => c.contactUid !== contactUid)
+    );
+    try {
+      await deleteDoc(doc(db, 'users', user.uid, 'contacts', contactUid));
+    } catch (err) {
+      reportBackgroundWriteError(
+        err,
+        OperationType.DELETE,
+        `users/${user.uid}/contacts/${contactUid}`
+      );
     }
   };
 
@@ -2553,10 +2826,27 @@ export default function App() {
         };
       }
       const updatedMembers = [...currentMembers, user.uid];
+      await ensureOwnPublicProfile(user);
       await updateDoc(ref, {
         memberIds: updatedMembers,
         updatedAt: serverTimestamp(),
       });
+      if (
+        typeof data.ownerId === 'string' &&
+        data.ownerId &&
+        data.ownerId !== user.uid &&
+        !familyContacts.some((c) => c.contactUid === data.ownerId)
+      ) {
+        const ownerContactName =
+          sanitizePublicName(data.ownerName) || 'Власник списку';
+        void setDoc(doc(db, 'users', user.uid, 'contacts', data.ownerId), {
+          ownerId: user.uid,
+          contactUid: data.ownerId,
+          name: ownerContactName,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        }).catch(() => {});
+      }
       const joinedList: ShoppingList = {
         id: cleanCode,
         title: data.title,
@@ -3454,12 +3744,16 @@ export default function App() {
           <FamilySection
             lists={lists}
             categories={categories}
+            familyContacts={familyContacts}
+            currentUserId={user?.uid}
             onUpdateCategories={handleUpdateCategories}
             onJoinListByCode={handleJoinListByCode}
             onOpenListSettings={(list) => {
               setEditingList(list);
               setListModalOpen(true);
             }}
+            onRenameContact={handleRenameFamilyContact}
+            onDeleteContact={handleDeleteFamilyContact}
             widgetSettings={widgetSettings}
             onUpdateWidgetSettings={handleUpdateWidgetSettings}
             resetSignal={settingsResetTick}
@@ -4041,6 +4335,8 @@ export default function App() {
       <ListSettingsModal
         isOpen={listModalOpen}
         editingList={editingList}
+        familyContacts={familyContacts}
+        currentUserId={user?.uid}
         onClose={() => {
           setListModalOpen(false);
           setEditingList(null);

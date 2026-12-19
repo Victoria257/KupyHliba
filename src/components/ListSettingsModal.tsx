@@ -1,7 +1,8 @@
-import React, { useState, useEffect } from 'react';
-import { X, Users, Trash2, Check, Copy } from 'lucide-react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { X, Users, Trash2, Check, Copy, UserCheck, Lock } from 'lucide-react';
 import {
   ShoppingList,
+  FamilyContact,
   ListColorKey,
   LIST_COLORS,
   FAMILY_ROLE_PRESETS,
@@ -11,12 +12,15 @@ import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 interface ListSettingsModalProps {
   isOpen: boolean;
   editingList: ShoppingList | null;
+  familyContacts: FamilyContact[];
+  currentUserId?: string;
   onClose: () => void;
   onSave: (data: {
     title: string;
     color: ListColorKey;
     isSharedWithFamily: boolean;
     familyTags: string[];
+    memberIds: string[];
   }) => Promise<void>;
   onDelete?: (listId: string) => Promise<void>;
 }
@@ -24,6 +28,8 @@ interface ListSettingsModalProps {
 export const ListSettingsModal: React.FC<ListSettingsModalProps> = ({
   isOpen,
   editingList,
+  familyContacts,
+  currentUserId,
   onClose,
   onSave,
   onDelete,
@@ -31,32 +37,72 @@ export const ListSettingsModal: React.FC<ListSettingsModalProps> = ({
   const [title, setTitle] = useState('');
   const [color, setColor] = useState<ListColorKey>('amber');
   const [isSharedWithFamily, setIsSharedWithFamily] = useState(true);
-  const [familyTags, setFamilyTags] = useState<string[]>(['Чоловік']);
+  const [selectedMemberIds, setSelectedMemberIds] = useState<string[]>([]);
+  const [familyTags, setFamilyTags] = useState<string[]>([]);
   const [customTag, setCustomTag] = useState('');
   const [saving, setSaving] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
 
   useBodyScrollLock(isOpen);
 
+  const isOwner =
+    !editingList || !currentUserId || editingList.ownerId === currentUserId;
+
   useEffect(() => {
     if (editingList) {
       setTitle(editingList.title);
       setColor(editingList.color);
       setIsSharedWithFamily(editingList.isSharedWithFamily);
-      setFamilyTags(editingList.familyTags);
+      setSelectedMemberIds(
+        (editingList.memberIds || []).filter(
+          (id) => id && id !== editingList.ownerId
+        )
+      );
+      setFamilyTags(editingList.familyTags || []);
     } else {
       setTitle('');
       setColor('amber');
       setIsSharedWithFamily(true);
-      setFamilyTags(['Чоловік']);
+      setSelectedMemberIds([]);
+      setFamilyTags([]);
     }
     setCustomTag('');
     setCopiedCode(false);
   }, [editingList, isOpen]);
 
+  // Combine saved contacts + any existing members on editingList not yet in contacts
+  const selectableContacts = useMemo(() => {
+    const map = new Map<string, { uid: string; name: string }>();
+    for (const c of familyContacts) {
+      if (c.contactUid && c.contactUid !== currentUserId) {
+        map.set(c.contactUid, { uid: c.contactUid, name: c.name });
+      }
+    }
+    if (editingList) {
+      for (const mUid of editingList.memberIds || []) {
+        if (mUid && mUid !== editingList.ownerId && !map.has(mUid)) {
+          map.set(mUid, { uid: mUid, name: 'Учасник списку' });
+        }
+      }
+    }
+    return Array.from(map.values());
+  }, [familyContacts, editingList, currentUserId]);
+
   if (!isOpen) return null;
 
+  const toggleContactMember = (contactUid: string) => {
+    if (!isOwner) return;
+    setSelectedMemberIds((prev) => {
+      if (prev.includes(contactUid)) {
+        return prev.filter((id) => id !== contactUid);
+      }
+      if (prev.length >= 9) return prev; // Max 10 total including owner
+      return [...prev, contactUid];
+    });
+  };
+
   const toggleFamilyTag = (tag: string) => {
+    if (!isOwner) return;
     setFamilyTags((prev) => {
       if (prev.includes(tag)) {
         return prev.filter((t) => t !== tag);
@@ -67,6 +113,7 @@ export const ListSettingsModal: React.FC<ListSettingsModalProps> = ({
   };
 
   const handleAddCustomTag = () => {
+    if (!isOwner) return;
     const clean = customTag.trim().slice(0, 40);
     if (!clean || familyTags.includes(clean) || familyTags.length >= 10) return;
     setFamilyTags((prev) => [...prev, clean]);
@@ -75,14 +122,30 @@ export const ListSettingsModal: React.FC<ListSettingsModalProps> = ({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!title.trim()) return;
+    if (!isOwner || !title.trim()) return;
     setSaving(true);
     try {
+      const ownerUid = editingList?.ownerId || currentUserId || 'local_user';
+      const nextMemberIds = isSharedWithFamily
+        ? Array.from(new Set([ownerUid, ...selectedMemberIds])).slice(0, 10)
+        : [ownerUid];
+
+      const selectedContactNames = selectableContacts
+        .filter((c) => selectedMemberIds.includes(c.uid))
+        .map((c) => c.name.slice(0, 40));
+
+      const nextTags = isSharedWithFamily
+        ? Array.from(
+            new Set([...selectedContactNames, ...familyTags])
+          ).slice(0, 10)
+        : [];
+
       await onSave({
         title: title.trim().slice(0, 80),
         color,
         isSharedWithFamily,
-        familyTags: isSharedWithFamily ? familyTags.slice(0, 10) : [],
+        familyTags: nextTags,
+        memberIds: nextMemberIds,
       });
       onClose();
     } finally {
@@ -115,6 +178,15 @@ export const ListSettingsModal: React.FC<ListSettingsModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 overflow-y-auto space-y-5">
+          {!isOwner && editingList && (
+            <div className="p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 flex items-start gap-2.5">
+              <Lock className="w-4 h-4 text-amber-600 shrink-0 mt-0.5" />
+              <p className="text-xs text-stone-700 dark:text-stone-200 leading-relaxed">
+                Ви учасник цього спільного списку. Назву та список учасників може змінювати лише власник ({editingList.ownerName}).
+              </p>
+            </div>
+          )}
+
           {/* List Title */}
           <div>
             <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1.5">
@@ -123,11 +195,12 @@ export const ListSettingsModal: React.FC<ListSettingsModalProps> = ({
             <input
               type="text"
               required
+              disabled={!isOwner}
               maxLength={80}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder="Наприклад: АТБ на тиждень, Сільпо, Дача..."
-              className="w-full h-11 px-3.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 text-sm text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+              className="w-full h-11 px-3.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 text-sm text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-amber-500 disabled:opacity-60"
             />
           </div>
 
@@ -144,8 +217,9 @@ export const ListSettingsModal: React.FC<ListSettingsModalProps> = ({
                   <button
                     key={key}
                     type="button"
+                    disabled={!isOwner}
                     onClick={() => setColor(key)}
-                    className={`h-11 px-3 rounded-xl border flex items-center gap-2 text-xs font-medium transition-all whitespace-nowrap shrink-0 ${
+                    className={`h-11 px-3 rounded-xl border flex items-center gap-2 text-xs font-medium transition-all whitespace-nowrap shrink-0 disabled:opacity-60 ${
                       isSelected
                         ? `${theme.borderClass} ${theme.softBgClass} ring-2 ring-amber-500/40 font-semibold text-stone-900 dark:text-stone-100`
                         : 'border-stone-200 dark:border-stone-800 text-stone-600 dark:text-stone-400 hover:bg-stone-50 dark:hover:bg-stone-800'
@@ -162,11 +236,11 @@ export const ListSettingsModal: React.FC<ListSettingsModalProps> = ({
           </div>
 
           {/* Family Access Settings */}
-          <div className="p-4 rounded-2xl bg-stone-50 dark:bg-stone-800/50 border border-stone-200 dark:border-stone-700/80 space-y-3">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2.5">
-                <Users className="w-4 h-4 text-amber-600" />
-                <div>
+          <div className="p-4 rounded-2xl bg-stone-50 dark:bg-stone-800/50 border border-stone-200 dark:border-stone-700/80 space-y-3.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <Users className="w-4 h-4 text-amber-600 shrink-0" />
+                <div className="min-w-0">
                   <p className="text-xs font-bold text-stone-900 dark:text-stone-100">
                     Доступ для сім’ї
                   </p>
@@ -177,8 +251,9 @@ export const ListSettingsModal: React.FC<ListSettingsModalProps> = ({
               </div>
               <button
                 type="button"
+                disabled={!isOwner}
                 onClick={() => setIsSharedWithFamily((prev) => !prev)}
-                className={`w-12 h-7 rounded-full transition-colors p-1 flex items-center ${
+                className={`w-12 h-7 rounded-full transition-colors p-1 flex items-center shrink-0 disabled:opacity-60 ${
                   isSharedWithFamily
                     ? 'bg-amber-600 justify-end'
                     : 'bg-stone-300 dark:bg-stone-700 justify-start'
@@ -189,53 +264,84 @@ export const ListSettingsModal: React.FC<ListSettingsModalProps> = ({
             </div>
 
             {isSharedWithFamily && (
-              <div className="pt-2 space-y-3 border-t border-stone-200 dark:border-stone-700/60">
-                <p className="text-xs text-stone-600 dark:text-stone-300 font-medium">
-                  Кому відкрито доступ до цього списку:
-                </p>
-                <div className="flex flex-wrap gap-1.5">
-                  {FAMILY_ROLE_PRESETS.map((role) => {
-                    const active = familyTags.includes(role);
-                    return (
-                      <button
-                        key={role}
-                        type="button"
-                        onClick={() => toggleFamilyTag(role)}
-                        className={`h-8 px-3 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${
-                          active
-                            ? 'bg-amber-600 text-white'
-                            : 'bg-white dark:bg-stone-900 border border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-300'
-                        }`}
-                      >
-                        {role}
-                      </button>
-                    );
-                  })}
+              <div className="pt-3 space-y-3.5 border-t border-stone-200 dark:border-stone-700/60">
+                {/* Instant Share Checkboxes for Saved Contacts */}
+                <div className="space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <p className="text-xs text-stone-800 dark:text-stone-200 font-bold flex items-center gap-1.5">
+                      <UserCheck className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                      <span>Поділитися одразу (без коду):</span>
+                    </p>
+                    {selectedMemberIds.length > 0 && (
+                      <span className="text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums">
+                        Обрано: {selectedMemberIds.length}
+                      </span>
+                    )}
+                  </div>
+
+                  {selectableContacts.length > 0 ? (
+                    <div className="space-y-1.5">
+                      {selectableContacts.map((contact) => {
+                        const checked = selectedMemberIds.includes(contact.uid);
+                        return (
+                          <button
+                            key={contact.uid}
+                            type="button"
+                            disabled={!isOwner}
+                            onClick={() => toggleContactMember(contact.uid)}
+                            className={`w-full min-h-[46px] px-3 py-2 rounded-xl border flex items-center justify-between gap-3 text-left transition-all disabled:opacity-60 ${
+                              checked
+                                ? 'bg-emerald-50/90 dark:bg-emerald-950/40 border-emerald-400 dark:border-emerald-700 text-stone-900 dark:text-stone-100'
+                                : 'bg-white dark:bg-stone-900 border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800/80'
+                            }`}
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <span
+                                className={`w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${
+                                  checked
+                                    ? 'bg-emerald-600 text-white'
+                                    : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+                                }`}
+                              >
+                                {contact.name.slice(0, 1).toUpperCase()}
+                              </span>
+                              <div className="min-w-0">
+                                <span className="block text-xs font-semibold truncate">
+                                  {contact.name}
+                                </span>
+                                <span className="block text-[10px] text-stone-500 dark:text-stone-400">
+                                  {checked
+                                    ? 'Побачить список одразу після збереження'
+                                    : 'Натисніть, щоб відкрити доступ'}
+                                </span>
+                              </div>
+                            </div>
+                            <span
+                              className={`w-5 h-5 rounded-md border-2 flex items-center justify-center shrink-0 transition-colors ${
+                                checked
+                                  ? 'bg-emerald-600 border-emerald-600 text-white'
+                                  : 'border-stone-300 dark:border-stone-600'
+                              }`}
+                            >
+                              {checked && <Check className="w-3.5 h-3.5 stroke-[3]" />}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <p className="text-[11px] text-stone-500 dark:text-stone-400 leading-relaxed bg-white dark:bg-stone-900/80 p-2.5 rounded-xl border border-stone-200/80 dark:border-stone-700/70">
+                      Коли ви хоча б один раз поділитеся списком через код, ця людина збережеться тут автоматично — надалі просто відмічатимете її галочкою.
+                    </p>
+                  )}
                 </div>
 
-                <div className="flex gap-2">
-                  <input
-                    type="text"
-                    maxLength={40}
-                    value={customTag}
-                    onChange={(e) => setCustomTag(e.target.value)}
-                    placeholder="Додати ім’я (напр. Андрій)..."
-                    className="flex-1 h-9 px-3 rounded-lg bg-white dark:bg-stone-900 border border-stone-300 dark:border-stone-700 text-xs text-stone-900 dark:text-stone-100"
-                  />
-                  <button
-                    type="button"
-                    onClick={handleAddCustomTag}
-                    className="h-9 px-3 rounded-lg bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 text-xs font-semibold whitespace-nowrap shrink-0"
-                  >
-                    Додати
-                  </button>
-                </div>
-
-                {editingList && (
+                {/* Invite Code for someone new */}
+                {editingList ? (
                   <div className="p-3 rounded-xl bg-amber-50/90 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 flex items-center justify-between gap-2">
                     <div className="min-w-0">
                       <p className="text-[11px] text-stone-500 dark:text-stone-400">
-                        Код приєднання для іншого акаунту:
+                        Код для нового учасника (якщо ще немає у списку):
                       </p>
                       <p className="text-xs font-mono font-bold text-stone-900 dark:text-stone-100 truncate">
                         {editingList.id}
@@ -263,6 +369,52 @@ export const ListSettingsModal: React.FC<ListSettingsModalProps> = ({
                       )}
                     </button>
                   </div>
+                ) : null}
+
+                {/* Optional Role Tags */}
+                {isOwner && (
+                  <div className="pt-2 border-t border-stone-200/80 dark:border-stone-700/60 space-y-2">
+                    <p className="text-[11px] text-stone-500 dark:text-stone-400 font-medium">
+                      Додаткові мітки (необов’язково):
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {FAMILY_ROLE_PRESETS.map((role) => {
+                        const active = familyTags.includes(role);
+                        return (
+                          <button
+                            key={role}
+                            type="button"
+                            onClick={() => toggleFamilyTag(role)}
+                            className={`h-7 px-2.5 rounded-lg text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${
+                              active
+                                ? 'bg-amber-600 text-white'
+                                : 'bg-white dark:bg-stone-900 border border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-300'
+                            }`}
+                          >
+                            {role}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        maxLength={40}
+                        value={customTag}
+                        onChange={(e) => setCustomTag(e.target.value)}
+                        placeholder="Своя мітка..."
+                        className="flex-1 h-8 px-2.5 rounded-lg bg-white dark:bg-stone-900 border border-stone-300 dark:border-stone-700 text-xs text-stone-900 dark:text-stone-100"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleAddCustomTag}
+                        className="h-8 px-2.5 rounded-lg bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 text-xs font-semibold whitespace-nowrap shrink-0"
+                      >
+                        Додати
+                      </button>
+                    </div>
+                  </div>
                 )}
               </div>
             )}
@@ -270,7 +422,7 @@ export const ListSettingsModal: React.FC<ListSettingsModalProps> = ({
 
           {/* Footer Buttons */}
           <div className="pt-2 flex items-center justify-between gap-3 border-t border-stone-200 dark:border-stone-800">
-            {editingList && onDelete ? (
+            {editingList && onDelete && isOwner ? (
               <button
                 type="button"
                 onClick={async () => {
@@ -292,19 +444,21 @@ export const ListSettingsModal: React.FC<ListSettingsModalProps> = ({
                 onClick={onClose}
                 className="h-11 px-4 rounded-xl border border-stone-300 dark:border-stone-700 text-xs font-medium text-stone-700 dark:text-stone-300 whitespace-nowrap shrink-0"
               >
-                Скасувати
+                {isOwner ? 'Скасувати' : 'Закрити'}
               </button>
-              <button
-                type="submit"
-                disabled={saving}
-                className="h-11 px-5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
-              >
-                {saving
-                  ? 'Збереження...'
-                  : editingList
-                    ? 'Зберегти зміни'
-                    : 'Створити список'}
-              </button>
+              {isOwner && (
+                <button
+                  type="submit"
+                  disabled={saving}
+                  className="h-11 px-5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0"
+                >
+                  {saving
+                    ? 'Збереження...'
+                    : editingList
+                      ? 'Зберегти зміни'
+                      : 'Створити список'}
+                </button>
+              )}
             </div>
           </div>
         </form>

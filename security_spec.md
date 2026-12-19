@@ -12,8 +12,10 @@
    - `createdAt == request.time` on `create` and `updatedAt == request.time` on `create` and `update`.
 4. **Strict Key & Size Boundaries**:
    - Every document creation and update enforces `hasAll` and `hasOnly` key checks, bounded string lengths, and bounded arrays (`memberIds.size() >= 1 && memberIds.size() <= 10`, `familyTags.size() <= 10`).
-5. **Query Enforcer (`allow list`)**:
+5. **Query Enforcer & PII Isolation**:
    - All `allow list` rules explicitly enforce `request.auth.uid in resource.data.memberIds || resource.data.ownerId == request.auth.uid`.
+   - `/userProfiles/{userId}` stores only non-PII `displayName` and `uid`, forbids `list` queries (`allow list: if false`), and limits writes to `request.auth.uid == userId`.
+   - `/users/{userId}/contacts/{contactId}` restricts all `get`, `list`, `create`, `update`, and `delete` operations strictly to `request.auth.uid == userId`.
 
 ## 2. The "Dirty Dozen" Payloads
 
@@ -28,4 +30,4 @@
 9. **Payload 9 (Ownership Hijack on Update)**: Updating `ShoppingList` to change `ownerId` from original owner to attacker.
 10. **Payload 10 (Invalid Enum Value Poisoning)**: Updating `ShoppingItem` with `category: "hacked_category"` or `priceMode: "invalid"`.
 11. **Payload 11 (Path ID Poisoning)**: Creating a document with an invalid ID containing spaces or special characters.
-12. **Payload 12 (Unauthorized List Scraping)**: Running an unscoped `list` query on `/items` without filtering by `memberIds` containing `request.auth.uid`.
+12. **Payload 12 (Unauthorized List Scraping)**: Running an unscoped `list` query on `/items`, `/userProfiles`, or `/users/{otherUid}/contacts`.

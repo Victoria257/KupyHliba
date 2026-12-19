@@ -795,6 +795,10 @@
     min-height: 44px;
   }
 
+  .min-h-\[46px\] {
+    min-height: 46px;
+  }
+
   .min-h-\[48px\] {
     min-height: 48px;
   }
@@ -935,6 +939,10 @@
     min-width: 0;
   }
 
+  .min-w-\[36px\] {
+    min-width: 36px;
+  }
+
   .min-w-\[38px\] {
     min-width: 38px;
   }
@@ -949,6 +957,10 @@
 
   .min-w-\[44px\] {
     min-width: 44px;
+  }
+
+  .min-w-\[140px\] {
+    min-width: 140px;
   }
 
   .min-w-\[160px\] {
@@ -1343,6 +1355,10 @@
 
   .border-emerald-300 {
     border-color: var(--color-emerald-300);
+  }
+
+  .border-emerald-400 {
+    border-color: var(--color-emerald-400);
   }
 
   .border-emerald-600 {
@@ -2283,6 +2299,10 @@
     line-height: var(--tw-leading, var(--text-xs--line-height));
   }
 
+  .text-\[10px\] {
+    font-size: 10px;
+  }
+
   .text-\[11px\] {
     font-size: 11px;
   }
@@ -3211,6 +3231,10 @@
     }
   }
 
+  .dark\:border-emerald-700:where(.dark, .dark *) {
+    border-color: var(--color-emerald-700);
+  }
+
   .dark\:border-emerald-700\/60:where(.dark, .dark *) {
     border-color: #00795699;
   }
@@ -3647,6 +3671,16 @@
     }
   }
 
+  .dark\:bg-stone-900\/80:where(.dark, .dark *) {
+    background-color: #1c1917cc;
+  }
+
+  @supports (color: color-mix(in lab, red, red)) {
+    .dark\:bg-stone-900\/80:where(.dark, .dark *) {
+      background-color: color-mix(in oklab, var(--color-stone-900) 80%, transparent);
+    }
+  }
+
   .dark\:bg-stone-900\/95:where(.dark, .dark *) {
     background-color: #1c1917f2;
   }
@@ -3980,6 +4014,16 @@
     @supports (color: color-mix(in lab, red, red)) {
       .dark\:hover\:bg-stone-800\/60:where(.dark, .dark *):hover {
         background-color: color-mix(in oklab, var(--color-stone-800) 60%, transparent);
+      }
+    }
+
+    .dark\:hover\:bg-stone-800\/80:where(.dark, .dark *):hover {
+      background-color: #292524cc;
+    }
+
+    @supports (color: color-mix(in lab, red, red)) {
+      .dark\:hover\:bg-stone-800\/80:where(.dark, .dark *):hover {
+        background-color: color-mix(in oklab, var(--color-stone-800) 80%, transparent);
       }
     }
 

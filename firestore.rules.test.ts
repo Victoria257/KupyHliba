@@ -226,4 +226,27 @@ export const DIRTY_DOZEN_TESTS: DirtyDozenTestCase[] = [
     auth: { uid: 'stranger_uid', email_verified: true },
     expectedResult: 'PERMISSION_DENIED',
   },
+  {
+    id: 13,
+    name: 'Unauthorized UserProfiles Enumeration',
+    collection: 'userProfiles',
+    docId: '*',
+    operation: 'list',
+    auth: { uid: 'user_1', email_verified: true },
+    expectedResult: 'PERMISSION_DENIED',
+  },
+  {
+    id: 14,
+    name: 'Cross-User Contact Injection',
+    collection: 'users/victim_uid/contacts',
+    docId: 'attacker_uid',
+    operation: 'create',
+    auth: { uid: 'attacker_uid', email_verified: true },
+    payload: {
+      ownerId: 'victim_uid',
+      contactUid: 'attacker_uid',
+      name: 'Attacker',
+    },
+    expectedResult: 'PERMISSION_DENIED',
+  },
 ];

@@ -53870,6 +53870,28 @@ var Upload = createLucideIcon("upload", [
 * This source code is licensed under the ISC license.
 * See the LICENSE file in the root directory of this source tree.
 */
+var UserCheck = createLucideIcon("user-check", [
+	["path", {
+		d: "m16 11 2 2 4-4",
+		key: "9rsbq5"
+	}],
+	["path", {
+		d: "M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2",
+		key: "1yyitq"
+	}],
+	["circle", {
+		cx: "9",
+		cy: "7",
+		r: "4",
+		key: "nufk8"
+	}]
+]);
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
 var User = createLucideIcon("user", [["path", {
 	d: "M19 21v-2a4 4 0 0 0-4-4H9a4 4 0 0 0-4 4v2",
 	key: "975kel"
@@ -55400,32 +55422,63 @@ var ShareModal = ({ isOpen, listTitle, items, catalog, categories = CATEGORIES, 
 	});
 };
 // src/components/ListSettingsModal.tsx
-var ListSettingsModal = ({ isOpen, editingList, onClose, onSave, onDelete }) => {
+var ListSettingsModal = ({ isOpen, editingList, familyContacts, currentUserId, onClose, onSave, onDelete }) => {
 	const [title, setTitle] = (0, import_react.useState)("");
 	const [color, setColor] = (0, import_react.useState)("amber");
 	const [isSharedWithFamily, setIsSharedWithFamily] = (0, import_react.useState)(true);
-	const [familyTags, setFamilyTags] = (0, import_react.useState)(["Чоловік"]);
+	const [selectedMemberIds, setSelectedMemberIds] = (0, import_react.useState)([]);
+	const [familyTags, setFamilyTags] = (0, import_react.useState)([]);
 	const [customTag, setCustomTag] = (0, import_react.useState)("");
 	const [saving, setSaving] = (0, import_react.useState)(false);
 	const [copiedCode, setCopiedCode] = (0, import_react.useState)(false);
 	useBodyScrollLock(isOpen);
+	const isOwner = !editingList || !currentUserId || editingList.ownerId === currentUserId;
 	(0, import_react.useEffect)(() => {
 		if (editingList) {
 			setTitle(editingList.title);
 			setColor(editingList.color);
 			setIsSharedWithFamily(editingList.isSharedWithFamily);
-			setFamilyTags(editingList.familyTags);
+			setSelectedMemberIds((editingList.memberIds || []).filter((id) => id && id !== editingList.ownerId));
+			setFamilyTags(editingList.familyTags || []);
 		} else {
 			setTitle("");
 			setColor("amber");
 			setIsSharedWithFamily(true);
-			setFamilyTags(["Чоловік"]);
+			setSelectedMemberIds([]);
+			setFamilyTags([]);
 		}
 		setCustomTag("");
 		setCopiedCode(false);
 	}, [editingList, isOpen]);
+	const selectableContacts = (0, import_react.useMemo)(() => {
+		const map = /* @__PURE__ */ new Map();
+		for (const c of familyContacts) if (c.contactUid && c.contactUid !== currentUserId) map.set(c.contactUid, {
+			uid: c.contactUid,
+			name: c.name
+		});
+		if (editingList) {
+			for (const mUid of editingList.memberIds || []) if (mUid && mUid !== editingList.ownerId && !map.has(mUid)) map.set(mUid, {
+				uid: mUid,
+				name: "Учасник списку"
+			});
+		}
+		return Array.from(map.values());
+	}, [
+		familyContacts,
+		editingList,
+		currentUserId
+	]);
 	if (!isOpen) return null;
+	const toggleContactMember = (contactUid) => {
+		if (!isOwner) return;
+		setSelectedMemberIds((prev) => {
+			if (prev.includes(contactUid)) return prev.filter((id) => id !== contactUid);
+			if (prev.length >= 9) return prev;
+			return [...prev, contactUid];
+		});
+	};
 	const toggleFamilyTag = (tag) => {
+		if (!isOwner) return;
 		setFamilyTags((prev) => {
 			if (prev.includes(tag)) return prev.filter((t) => t !== tag);
 			if (prev.length >= 10) return prev;
@@ -55433,6 +55486,7 @@ var ListSettingsModal = ({ isOpen, editingList, onClose, onSave, onDelete }) => 
 		});
 	};
 	const handleAddCustomTag = () => {
+		if (!isOwner) return;
 		const clean = customTag.trim().slice(0, 40);
 		if (!clean || familyTags.includes(clean) || familyTags.length >= 10) return;
 		setFamilyTags((prev) => [...prev, clean]);
@@ -55440,14 +55494,19 @@ var ListSettingsModal = ({ isOpen, editingList, onClose, onSave, onDelete }) => 
 	};
 	const handleSubmit = async (e) => {
 		e.preventDefault();
-		if (!title.trim()) return;
+		if (!isOwner || !title.trim()) return;
 		setSaving(true);
 		try {
+			const ownerUid = editingList?.ownerId || currentUserId || "local_user";
+			const nextMemberIds = isSharedWithFamily ? Array.from(/* @__PURE__ */ new Set([ownerUid, ...selectedMemberIds])).slice(0, 10) : [ownerUid];
+			const selectedContactNames = selectableContacts.filter((c) => selectedMemberIds.includes(c.uid)).map((c) => c.name.slice(0, 40));
+			const nextTags = isSharedWithFamily ? Array.from(/* @__PURE__ */ new Set([...selectedContactNames, ...familyTags])).slice(0, 10) : [];
 			await onSave({
 				title: title.trim().slice(0, 80),
 				color,
 				isSharedWithFamily,
-				familyTags: isSharedWithFamily ? familyTags.slice(0, 10) : []
+				familyTags: nextTags,
+				memberIds: nextMemberIds
 			});
 			onClose();
 		} finally {
@@ -55478,17 +55537,29 @@ var ListSettingsModal = ({ isOpen, editingList, onClose, onSave, onDelete }) => 
 					onSubmit: handleSubmit,
 					className: "p-6 overflow-y-auto space-y-5",
 					children: [
+						!isOwner && editingList && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "p-3.5 rounded-2xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800/70 flex items-start gap-2.5",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Lock, { className: "w-4 h-4 text-amber-600 shrink-0 mt-0.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+								className: "text-xs text-stone-700 dark:text-stone-200 leading-relaxed",
+								children: [
+									"Ви учасник цього спільного списку. Назву та список учасників може змінювати лише власник (",
+									editingList.ownerName,
+									")."
+								]
+							})]
+						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
 							className: "block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1.5",
 							children: "Назва списку *"
 						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
 							type: "text",
 							required: true,
+							disabled: !isOwner,
 							maxLength: 80,
 							value: title,
 							onChange: (e) => setTitle(e.target.value),
 							placeholder: "Наприклад: АТБ на тиждень, Сільпо, Дача...",
-							className: "w-full h-11 px-3.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 text-sm text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-amber-500"
+							className: "w-full h-11 px-3.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 text-sm text-stone-900 dark:text-stone-100 focus:outline-none focus:ring-2 focus:ring-amber-500 disabled:opacity-60"
 						})] }),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("label", {
 							className: "block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-2",
@@ -55499,8 +55570,9 @@ var ListSettingsModal = ({ isOpen, editingList, onClose, onSave, onDelete }) => 
 								const theme = LIST_COLORS[key];
 								return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 									type: "button",
+									disabled: !isOwner,
 									onClick: () => setColor(key),
-									className: `h-11 px-3 rounded-xl border flex items-center gap-2 text-xs font-medium transition-all whitespace-nowrap shrink-0 ${color === key ? `${theme.borderClass} ${theme.softBgClass} ring-2 ring-amber-500/40 font-semibold text-stone-900 dark:text-stone-100` : "border-stone-200 dark:border-stone-800 text-stone-600 dark:text-stone-400 hover:bg-stone-50 dark:hover:bg-stone-800"}`,
+									className: `h-11 px-3 rounded-xl border flex items-center gap-2 text-xs font-medium transition-all whitespace-nowrap shrink-0 disabled:opacity-60 ${color === key ? `${theme.borderClass} ${theme.softBgClass} ring-2 ring-amber-500/40 font-semibold text-stone-900 dark:text-stone-100` : "border-stone-200 dark:border-stone-800 text-stone-600 dark:text-stone-400 hover:bg-stone-50 dark:hover:bg-stone-800"}`,
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: `w-3.5 h-3.5 rounded-full shrink-0 ${theme.dotClass}` }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
 										className: "truncate",
 										children: theme.label
@@ -55509,66 +55581,84 @@ var ListSettingsModal = ({ isOpen, editingList, onClose, onSave, onDelete }) => 
 							})
 						})] }),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "p-4 rounded-2xl bg-stone-50 dark:bg-stone-800/50 border border-stone-200 dark:border-stone-700/80 space-y-3",
+							className: "p-4 rounded-2xl bg-stone-50 dark:bg-stone-800/50 border border-stone-200 dark:border-stone-700/80 space-y-3.5",
 							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "flex items-center justify-between",
+								className: "flex items-center justify-between gap-2",
 								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "flex items-center gap-2.5",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Users, { className: "w-4 h-4 text-amber-600" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-										className: "text-xs font-bold text-stone-900 dark:text-stone-100",
-										children: "Доступ для сім’ї"
-									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-										className: "text-[11px] text-stone-500 dark:text-stone-400",
-										children: "Спільне редагування та оновлення в реальному часі"
-									})] })]
+									className: "flex items-center gap-2.5 min-w-0",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Users, { className: "w-4 h-4 text-amber-600 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "min-w-0",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+											className: "text-xs font-bold text-stone-900 dark:text-stone-100",
+											children: "Доступ для сім’ї"
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+											className: "text-[11px] text-stone-500 dark:text-stone-400",
+											children: "Спільне редагування та оновлення в реальному часі"
+										})]
+									})]
 								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 									type: "button",
+									disabled: !isOwner,
 									onClick: () => setIsSharedWithFamily((prev) => !prev),
-									className: `w-12 h-7 rounded-full transition-colors p-1 flex items-center ${isSharedWithFamily ? "bg-amber-600 justify-end" : "bg-stone-300 dark:bg-stone-700 justify-start"}`,
+									className: `w-12 h-7 rounded-full transition-colors p-1 flex items-center shrink-0 disabled:opacity-60 ${isSharedWithFamily ? "bg-amber-600 justify-end" : "bg-stone-300 dark:bg-stone-700 justify-start"}`,
 									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: "w-5 h-5 rounded-full bg-white shadow-xs" })
 								})]
 							}), isSharedWithFamily && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "pt-2 space-y-3 border-t border-stone-200 dark:border-stone-700/60",
+								className: "pt-3 space-y-3.5 border-t border-stone-200 dark:border-stone-700/60",
 								children: [
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-										className: "text-xs text-stone-600 dark:text-stone-300 font-medium",
-										children: "Кому відкрито доступ до цього списку:"
-									}),
-									/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-										className: "flex flex-wrap gap-1.5",
-										children: FAMILY_ROLE_PRESETS.map((role) => {
-											const active = familyTags.includes(role);
-											return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-												type: "button",
-												onClick: () => toggleFamilyTag(role),
-												className: `h-8 px-3 rounded-lg text-xs font-medium transition-colors whitespace-nowrap shrink-0 ${active ? "bg-amber-600 text-white" : "bg-white dark:bg-stone-900 border border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-300"}`,
-												children: role
-											}, role);
-										})
-									}),
 									/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-										className: "flex gap-2",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-											type: "text",
-											maxLength: 40,
-											value: customTag,
-											onChange: (e) => setCustomTag(e.target.value),
-											placeholder: "Додати ім’я (напр. Андрій)...",
-											className: "flex-1 h-9 px-3 rounded-lg bg-white dark:bg-stone-900 border border-stone-300 dark:border-stone-700 text-xs text-stone-900 dark:text-stone-100"
-										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-											type: "button",
-											onClick: handleAddCustomTag,
-											className: "h-9 px-3 rounded-lg bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 text-xs font-semibold whitespace-nowrap shrink-0",
-											children: "Додати"
+										className: "space-y-2",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "flex items-center justify-between gap-2",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+												className: "text-xs text-stone-800 dark:text-stone-200 font-bold flex items-center gap-1.5",
+												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(UserCheck, { className: "w-3.5 h-3.5 text-emerald-600 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Поділитися одразу (без коду):" })]
+											}), selectedMemberIds.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+												className: "text-[11px] font-semibold text-emerald-700 dark:text-emerald-400 tabular-nums",
+												children: ["Обрано: ", selectedMemberIds.length]
+											})]
+										}), selectableContacts.length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+											className: "space-y-1.5",
+											children: selectableContacts.map((contact) => {
+												const checked = selectedMemberIds.includes(contact.uid);
+												return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+													type: "button",
+													disabled: !isOwner,
+													onClick: () => toggleContactMember(contact.uid),
+													className: `w-full min-h-[46px] px-3 py-2 rounded-xl border flex items-center justify-between gap-3 text-left transition-all disabled:opacity-60 ${checked ? "bg-emerald-50/90 dark:bg-emerald-950/40 border-emerald-400 dark:border-emerald-700 text-stone-900 dark:text-stone-100" : "bg-white dark:bg-stone-900 border-stone-200 dark:border-stone-700 text-stone-700 dark:text-stone-300 hover:bg-stone-50 dark:hover:bg-stone-800/80"}`,
+													children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+														className: "flex items-center gap-2.5 min-w-0",
+														children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+															className: `w-7 h-7 rounded-full flex items-center justify-center text-xs font-bold shrink-0 ${checked ? "bg-emerald-600 text-white" : "bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300"}`,
+															children: contact.name.slice(0, 1).toUpperCase()
+														}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+															className: "min-w-0",
+															children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																className: "block text-xs font-semibold truncate",
+																children: contact.name
+															}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+																className: "block text-[10px] text-stone-500 dark:text-stone-400",
+																children: checked ? "Побачить список одразу після збереження" : "Натисніть, щоб відкрити доступ"
+															})]
+														})]
+													}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+														className: `w-5 h-5 rounded-md border-2 flex items-center justify-center shrink-0 transition-colors ${checked ? "bg-emerald-600 border-emerald-600 text-white" : "border-stone-300 dark:border-stone-600"}`,
+														children: checked && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-3.5 h-3.5 stroke-[3]" })
+													})]
+												}, contact.uid);
+											})
+										}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+											className: "text-[11px] text-stone-500 dark:text-stone-400 leading-relaxed bg-white dark:bg-stone-900/80 p-2.5 rounded-xl border border-stone-200/80 dark:border-stone-700/70",
+											children: "Коли ви хоча б один раз поділитеся списком через код, ця людина збережеться тут автоматично — надалі просто відмічатимете її галочкою."
 										})]
 									}),
-									editingList && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									editingList ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 										className: "p-3 rounded-xl bg-amber-50/90 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 flex items-center justify-between gap-2",
 										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 											className: "min-w-0",
 											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 												className: "text-[11px] text-stone-500 dark:text-stone-400",
-												children: "Код приєднання для іншого акаунту:"
+												children: "Код для нового учасника (якщо ще немає у списку):"
 											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
 												className: "text-xs font-mono font-bold text-stone-900 dark:text-stone-100 truncate",
 												children: editingList.id
@@ -55583,13 +55673,50 @@ var ListSettingsModal = ({ isOpen, editingList, onClose, onSave, onDelete }) => 
 											className: "h-8 px-2.5 rounded-lg bg-white dark:bg-stone-800 border border-amber-300 dark:border-amber-700 text-xs font-medium flex items-center gap-1.5 shrink-0",
 											children: copiedCode ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-3.5 h-3.5 text-emerald-600" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Скопійовано" })] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Copy, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Код" })] })
 										})]
+									}) : null,
+									isOwner && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "pt-2 border-t border-stone-200/80 dark:border-stone-700/60 space-y-2",
+										children: [
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+												className: "text-[11px] text-stone-500 dark:text-stone-400 font-medium",
+												children: "Додаткові мітки (необов’язково):"
+											}),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+												className: "flex flex-wrap gap-1.5",
+												children: FAMILY_ROLE_PRESETS.map((role) => {
+													const active = familyTags.includes(role);
+													return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+														type: "button",
+														onClick: () => toggleFamilyTag(role),
+														className: `h-7 px-2.5 rounded-lg text-[11px] font-medium transition-colors whitespace-nowrap shrink-0 ${active ? "bg-amber-600 text-white" : "bg-white dark:bg-stone-900 border border-stone-300 dark:border-stone-700 text-stone-700 dark:text-stone-300"}`,
+														children: role
+													}, role);
+												})
+											}),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+												className: "flex gap-2",
+												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+													type: "text",
+													maxLength: 40,
+													value: customTag,
+													onChange: (e) => setCustomTag(e.target.value),
+													placeholder: "Своя мітка...",
+													className: "flex-1 h-8 px-2.5 rounded-lg bg-white dark:bg-stone-900 border border-stone-300 dark:border-stone-700 text-xs text-stone-900 dark:text-stone-100"
+												}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+													type: "button",
+													onClick: handleAddCustomTag,
+													className: "h-8 px-2.5 rounded-lg bg-stone-900 dark:bg-stone-100 text-white dark:text-stone-900 text-xs font-semibold whitespace-nowrap shrink-0",
+													children: "Додати"
+												})]
+											})
+										]
 									})
 								]
 							})]
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 							className: "pt-2 flex items-center justify-between gap-3 border-t border-stone-200 dark:border-stone-800",
-							children: [editingList && onDelete ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							children: [editingList && onDelete && isOwner ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 								type: "button",
 								onClick: async () => {
 									await onDelete(editingList.id);
@@ -55603,8 +55730,8 @@ var ListSettingsModal = ({ isOpen, editingList, onClose, onSave, onDelete }) => 
 									type: "button",
 									onClick: onClose,
 									className: "h-11 px-4 rounded-xl border border-stone-300 dark:border-stone-700 text-xs font-medium text-stone-700 dark:text-stone-300 whitespace-nowrap shrink-0",
-									children: "Скасувати"
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									children: isOwner ? "Скасувати" : "Закрити"
+								}), isOwner && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 									type: "submit",
 									disabled: saving,
 									className: "h-11 px-5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0",
@@ -56132,7 +56259,7 @@ var CatalogSection = ({ listType, catalog, categories = CATEGORIES, onAddCatalog
 	});
 };
 // src/components/FamilySection.tsx
-var FamilySection = ({ lists, categories, onUpdateCategories, onJoinListByCode, onOpenListSettings, widgetSettings, onUpdateWidgetSettings, resetSignal = 0, initialSubSection = null, openWidgetSignal = 0, onClearInitialSubSection }) => {
+var FamilySection = ({ lists, categories, familyContacts = [], currentUserId, onUpdateCategories, onJoinListByCode, onOpenListSettings, onRenameContact, onDeleteContact, widgetSettings, onUpdateWidgetSettings, resetSignal = 0, initialSubSection = null, openWidgetSignal = 0, onClearInitialSubSection }) => {
 	const [activeSubSection, setActiveSubSection] = (0, import_react.useState)(initialSubSection);
 	(0, import_react.useEffect)(() => {
 		if (resetSignal > 0) setActiveSubSection(null);
@@ -56178,6 +56305,8 @@ var FamilySection = ({ lists, categories, onUpdateCategories, onJoinListByCode, 
 	const [joining, setJoining] = (0, import_react.useState)(false);
 	const [statusMsg, setStatusMsg] = (0, import_react.useState)(null);
 	const [copiedId, setCopiedId] = (0, import_react.useState)(null);
+	const [editingContactUid, setEditingContactUid] = (0, import_react.useState)(null);
+	const [editingContactName, setEditingContactName] = (0, import_react.useState)("");
 	const displayedCategories = dragOrder ?? categories;
 	const finishCategoryDrag = (0, import_react.useCallback)(() => {
 		const activeKey = draggingKeyRef.current;
@@ -56558,111 +56687,199 @@ var FamilySection = ({ lists, categories, onUpdateCategories, onJoinListByCode, 
 			}),
 			activeSubSection === "family" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 				className: "space-y-5 sm:space-y-6",
-				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "bg-white dark:bg-stone-900 rounded-3xl border border-stone-200 dark:border-stone-800 p-4 sm:p-6 space-y-4",
-					children: [
-						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-							className: "flex items-center gap-2.5",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Link2, { className: "w-5 h-5 text-amber-600 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
-								className: "text-base font-bold text-stone-900 dark:text-stone-100",
-								children: "Приєднатися до сімейного списку за кодом"
-							})]
-						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-							className: "text-xs text-stone-500 dark:text-stone-400",
-							children: "Якщо інший член сім’ї надіслав вам код свого списку, введіть його нижче, щоб список з’явився у вашому додатку:"
-						}),
-						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("form", {
-							onSubmit: handleJoinSubmit,
-							className: "flex flex-col sm:flex-row gap-2.5",
-							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
-								type: "text",
-								value: joinCode,
-								onChange: (e) => setJoinCode(e.target.value),
-								placeholder: "Вставте код списку...",
-								className: "w-full sm:flex-1 min-w-0 h-11 px-3.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 text-sm font-mono text-stone-900 dark:text-stone-100"
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-								type: "submit",
-								disabled: joining || !joinCode.trim(),
-								className: "h-11 px-5 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0",
-								children: joining ? "Підключення..." : "Приєднати список"
-							})]
-						}),
-						statusMsg && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-							className: `text-xs font-medium ${statusMsg.ok ? "text-emerald-600" : "text-rose-600"}`,
-							children: statusMsg.text
-						})
-					]
-				}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-					className: "space-y-3",
-					children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-						className: "flex items-center gap-2 px-1",
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Users, { className: "w-4 h-4 text-amber-600 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
-							className: "text-base font-bold text-stone-900 dark:text-stone-100",
-							children: "Сімейний доступ до ваших списків покупок"
-						})]
-					}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-						className: "grid grid-cols-1 md:grid-cols-2 gap-4",
-						children: lists.map((list) => {
-							const theme = LIST_COLORS[list.color] || LIST_COLORS.amber;
-							return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-								className: "bg-white dark:bg-stone-900 rounded-2xl border border-stone-200 dark:border-stone-800 p-4 sm:p-5 flex flex-col justify-between gap-4 min-w-0",
-								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "flex items-start justify-between gap-2.5",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-										className: "flex items-start gap-2.5 min-w-0 flex-1",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: `w-3.5 h-3.5 rounded-full shrink-0 mt-1 ${theme.dotClass}` }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-											className: "min-w-0 flex-1",
-											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h4", {
-												className: "text-base font-bold text-stone-900 dark:text-stone-100 break-words",
-												children: list.title
-											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-												className: "text-xs text-stone-500 dark:text-stone-400 mt-0.5 flex items-center gap-1.5 flex-wrap",
-												children: list.isSharedWithFamily ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(LockOpen, { className: "w-3.5 h-3.5 text-emerald-600 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
-													className: "break-words",
-													children: [
-														"Спільний доступ:",
-														" ",
-														list.familyTags.length > 0 ? list.familyTags.join(", ") : "Вся сім’я"
-													]
-												})] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Lock, { className: "w-3.5 h-3.5 text-stone-400 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Особистий список" })] })
-											})]
-										})]
-									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-										type: "button",
-										onClick: () => onOpenListSettings(list),
-										className: "min-h-[40px] px-3 rounded-xl border border-stone-200 dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-800 text-xs font-medium text-stone-700 dark:text-stone-300 flex items-center gap-1.5 whitespace-nowrap shrink-0",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Settings, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Змінити" })]
-									})]
-								}), list.isSharedWithFamily && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-									className: "p-3 rounded-xl bg-stone-50 dark:bg-stone-800/60 border border-stone-200/80 dark:border-stone-700/60 flex flex-wrap items-center justify-between gap-2 min-w-0",
-									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-										className: "min-w-0 flex-1",
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-											className: "block text-[11px] text-stone-500",
-											children: "Код списку для сім’ї:"
-										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-											className: "text-xs font-mono font-semibold text-stone-800 dark:text-stone-200 truncate block",
-											children: list.id
-										})]
-									}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-										type: "button",
-										onClick: async () => {
-											await navigator.clipboard.writeText(list.id);
-											setCopiedId(list.id);
-											setTimeout(() => setCopiedId(null), 2e3);
-										},
-										className: "min-h-[36px] px-2.5 rounded-lg bg-white dark:bg-stone-900 border border-stone-300 dark:border-stone-700 text-xs font-medium flex items-center gap-1.5 shrink-0",
-										children: copiedId === list.id ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-3.5 h-3.5 text-emerald-600" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-											className: "text-emerald-600",
-											children: "Скопійовано"
-										})] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Copy, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Копіювати" })] })
-									})]
+				children: [
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "bg-white dark:bg-stone-900 rounded-3xl border border-stone-200 dark:border-stone-800 p-4 sm:p-6 space-y-4",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center gap-2.5",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Link2, { className: "w-5 h-5 text-amber-600 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+									className: "text-base font-bold text-stone-900 dark:text-stone-100",
+									children: "Приєднатися до сімейного списку за кодом"
 								})]
-							}, list.id);
-						})
-					})]
-				})]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+								className: "text-xs text-stone-500 dark:text-stone-400",
+								children: "Якщо інший член сім’ї надіслав вам код свого списку, введіть його нижче, щоб список з’явився у вашому додатку:"
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("form", {
+								onSubmit: handleJoinSubmit,
+								className: "flex flex-col sm:flex-row gap-2.5",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+									type: "text",
+									value: joinCode,
+									onChange: (e) => setJoinCode(e.target.value),
+									placeholder: "Вставте код списку...",
+									className: "w-full sm:flex-1 min-w-0 h-11 px-3.5 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 text-sm font-mono text-stone-900 dark:text-stone-100"
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+									type: "submit",
+									disabled: joining || !joinCode.trim(),
+									className: "h-11 px-5 rounded-xl bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white text-xs font-semibold transition-colors whitespace-nowrap shrink-0",
+									children: joining ? "Підключення..." : "Приєднати список"
+								})]
+							}),
+							statusMsg && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+								className: `text-xs font-medium ${statusMsg.ok ? "text-emerald-600" : "text-rose-600"}`,
+								children: statusMsg.text
+							})
+						]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "bg-white dark:bg-stone-900 rounded-3xl border border-stone-200 dark:border-stone-800 p-4 sm:p-6 space-y-3.5",
+						children: [
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center gap-2.5",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(UserCheck, { className: "w-5 h-5 text-emerald-600 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+									className: "text-base font-bold text-stone-900 dark:text-stone-100",
+									children: "Збережені люди для швидкого доступу"
+								})]
+							}),
+							/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+								className: "text-xs text-stone-500 dark:text-stone-400",
+								children: "Усі, з ким ви вже ділилися хоча б раз, зберігаються тут. При створенні нового списку просто відмітьте потрібних людей — вони побачать його одразу без кодів."
+							}),
+							familyContacts.length === 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+								className: "p-3.5 rounded-2xl bg-stone-50 dark:bg-stone-800/50 border border-stone-200/80 dark:border-stone-700/60 text-xs text-stone-500 dark:text-stone-400",
+								children: "Поки що тут порожньо. Після першого підключення списку за кодом людина з’явиться у цьому списку автоматично."
+							}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+								className: "divide-y divide-stone-100 dark:divide-stone-800 rounded-2xl border border-stone-200 dark:border-stone-800 overflow-hidden",
+								children: familyContacts.map((contact) => {
+									const isEditing = editingContactUid === contact.contactUid;
+									return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+										className: "p-3 sm:p-3.5 flex items-center justify-between gap-2.5 bg-white dark:bg-stone-900",
+										children: isEditing ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "flex-1 flex flex-wrap items-center gap-2 min-w-0",
+											children: [
+												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+													type: "text",
+													maxLength: 80,
+													autoFocus: true,
+													value: editingContactName,
+													onChange: (e) => setEditingContactName(e.target.value),
+													placeholder: "Ім’я контакту...",
+													className: "flex-1 min-w-[140px] h-9 px-3 rounded-xl bg-stone-50 dark:bg-stone-800 border border-stone-300 dark:border-stone-700 text-xs text-stone-900 dark:text-stone-100"
+												}),
+												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+													type: "button",
+													onClick: async () => {
+														const clean = editingContactName.trim();
+														if (clean && onRenameContact) await onRenameContact(contact.contactUid, clean);
+														setEditingContactUid(null);
+													},
+													className: "h-9 px-3 rounded-xl bg-emerald-600 text-white text-xs font-semibold shrink-0",
+													children: "Зберегти"
+												}),
+												/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+													type: "button",
+													onClick: () => setEditingContactUid(null),
+													className: "h-9 px-2.5 rounded-xl border border-stone-300 dark:border-stone-700 text-xs shrink-0",
+													children: "Скасувати"
+												})
+											]
+										}) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "flex items-center gap-2.5 min-w-0 flex-1",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "w-8 h-8 rounded-full bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 flex items-center justify-center text-xs font-bold shrink-0",
+												children: contact.name.slice(0, 1).toUpperCase()
+											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "text-sm font-semibold text-stone-900 dark:text-stone-100 truncate",
+												children: contact.name
+											})]
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "flex items-center gap-1 shrink-0",
+											children: [onRenameContact && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+												type: "button",
+												onClick: () => {
+													setEditingContactUid(contact.contactUid);
+													setEditingContactName(contact.name);
+												},
+												className: "min-h-[36px] px-2.5 rounded-xl text-xs font-medium text-stone-600 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 flex items-center gap-1",
+												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Pencil, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Змінити" })]
+											}), onDeleteContact && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+												type: "button",
+												onClick: () => void onDeleteContact(contact.contactUid),
+												"aria-label": "Видалити контакт",
+												className: "min-w-[36px] min-h-[36px] rounded-xl text-stone-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center justify-center",
+												children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Trash2, { className: "w-4 h-4" })
+											})]
+										})] })
+									}, contact.contactUid);
+								})
+							})
+						]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "space-y-3",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center gap-2 px-1",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Users, { className: "w-4 h-4 text-amber-600 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+								className: "text-base font-bold text-stone-900 dark:text-stone-100",
+								children: "Сімейний доступ до ваших списків покупок"
+							})]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+							className: "grid grid-cols-1 md:grid-cols-2 gap-4",
+							children: lists.map((list) => {
+								const theme = LIST_COLORS[list.color] || LIST_COLORS.amber;
+								const memberNames = (list.memberIds || []).filter((id) => id && id !== currentUserId).map((id) => {
+									if (id === list.ownerId && list.ownerName) return list.ownerName;
+									return familyContacts.find((c) => c.contactUid === id)?.name || "Учасник";
+								});
+								const accessSummary = memberNames.length > 0 ? memberNames.join(", ") : list.familyTags.length > 0 ? list.familyTags.join(", ") : "Відкрито за кодом";
+								return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+									className: "bg-white dark:bg-stone-900 rounded-2xl border border-stone-200 dark:border-stone-800 p-4 sm:p-5 flex flex-col justify-between gap-4 min-w-0",
+									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "flex items-start justify-between gap-2.5",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "flex items-start gap-2.5 min-w-0 flex-1",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: `w-3.5 h-3.5 rounded-full shrink-0 mt-1 ${theme.dotClass}` }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+												className: "min-w-0 flex-1",
+												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("h4", {
+													className: "text-base font-bold text-stone-900 dark:text-stone-100 break-words",
+													children: list.title
+												}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+													className: "text-xs text-stone-500 dark:text-stone-400 mt-0.5 flex items-center gap-1.5 flex-wrap",
+													children: list.isSharedWithFamily ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(LockOpen, { className: "w-3.5 h-3.5 text-emerald-600 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+														className: "break-words",
+														children: ["Спільний доступ: ", accessSummary]
+													})] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Lock, { className: "w-3.5 h-3.5 text-stone-400 shrink-0" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Особистий список" })] })
+												})]
+											})]
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+											type: "button",
+											onClick: () => onOpenListSettings(list),
+											className: "min-h-[40px] px-3 rounded-xl border border-stone-200 dark:border-stone-700 hover:bg-stone-100 dark:hover:bg-stone-800 text-xs font-medium text-stone-700 dark:text-stone-300 flex items-center gap-1.5 whitespace-nowrap shrink-0",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Settings, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Змінити" })]
+										})]
+									}), list.isSharedWithFamily && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+										className: "p-3 rounded-xl bg-stone-50 dark:bg-stone-800/60 border border-stone-200/80 dark:border-stone-700/60 flex flex-wrap items-center justify-between gap-2 min-w-0",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+											className: "min-w-0 flex-1",
+											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "block text-[11px] text-stone-500",
+												children: "Код списку для сім’ї:"
+											}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "text-xs font-mono font-semibold text-stone-800 dark:text-stone-200 truncate block",
+												children: list.id
+											})]
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+											type: "button",
+											onClick: async () => {
+												await navigator.clipboard.writeText(list.id);
+												setCopiedId(list.id);
+												setTimeout(() => setCopiedId(null), 2e3);
+											},
+											className: "min-h-[36px] px-2.5 rounded-lg bg-white dark:bg-stone-900 border border-stone-300 dark:border-stone-700 text-xs font-medium flex items-center gap-1.5 shrink-0",
+											children: copiedId === list.id ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-3.5 h-3.5 text-emerald-600" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "text-emerald-600",
+												children: "Скопійовано"
+											})] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Copy, { className: "w-3.5 h-3.5" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Копіювати" })] })
+										})]
+									})]
+								}, list.id);
+							})
+						})]
+					})
+				]
 			}),
 			activeSubSection === "widget" && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 				className: "bg-white dark:bg-stone-900 rounded-3xl border border-stone-200 dark:border-stone-800 p-4 sm:p-6 space-y-5",
@@ -57336,6 +57553,7 @@ function loadCachedCloudState(uid) {
 			lists: Array.isArray(parsed.lists) ? parsed.lists : [],
 			items: Array.isArray(parsed.items) ? parsed.items : [],
 			catalog: Array.isArray(parsed.catalog) ? parsed.catalog : [],
+			contacts: Array.isArray(parsed.contacts) ? parsed.contacts : [],
 			selectedListId: typeof parsed.selectedListId === "string" ? parsed.selectedListId : void 0
 		};
 	} catch {
@@ -57349,6 +57567,19 @@ function saveCachedCloudState(uid, state) {
 }
 function makeId(prefix) {
 	return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+function sanitizePublicName(raw) {
+	if (typeof raw !== "string") return "";
+	const trimmed = raw.trim();
+	if (!trimmed) return "";
+	return (trimmed.includes("@") ? trimmed.split("@")[0].trim() : trimmed).slice(0, 80);
+}
+function buildPublicDisplayName(firebaseUser) {
+	const fromDisplay = sanitizePublicName(firebaseUser.displayName);
+	if (fromDisplay) return fromDisplay;
+	const fromEmailPrefix = sanitizePublicName(firebaseUser.email);
+	if (fromEmailPrefix) return fromEmailPrefix;
+	return "Учасник";
 }
 function extractUpdatedAtMs(val) {
 	if (typeof val === "number" && Number.isFinite(val)) return val;
@@ -57448,15 +57679,20 @@ function App() {
 	const [cloudLists, setCloudLists] = (0, import_react.useState)(() => initialCloudCache?.lists ?? []);
 	const [cloudItems, setCloudItems] = (0, import_react.useState)(() => initialCloudCache?.items ?? []);
 	const [cloudCatalog, setCloudCatalog] = (0, import_react.useState)(() => initialCloudCache?.catalog ?? []);
+	const [familyContacts, setFamilyContacts] = (0, import_react.useState)(() => initialCloudCache?.contacts ?? []);
 	const [cloudListsLoaded, setCloudListsLoaded] = (0, import_react.useState)(false);
 	const [cloudItemsLoaded, setCloudItemsLoaded] = (0, import_react.useState)(false);
 	const [cloudCatalogLoaded, setCloudCatalogLoaded] = (0, import_react.useState)(false);
+	const [cloudContactsLoaded, setCloudContactsLoaded] = (0, import_react.useState)(false);
 	const [subItemsByList, setSubItemsByList] = (0, import_react.useState)({});
 	const [legacyItems, setLegacyItems] = (0, import_react.useState)([]);
 	const [legacyItemsLoaded, setLegacyItemsLoaded] = (0, import_react.useState)(false);
 	const [loadedSubListIds, setLoadedSubListIds] = (0, import_react.useState)({});
 	const migratedLegacyIdsRef = (0, import_react.useRef)(/* @__PURE__ */ new Set());
 	const syncedLegacyMembersRef = (0, import_react.useRef)({});
+	const syncedProfileRef = (0, import_react.useRef)("");
+	const discoveredContactAttemptRef = (0, import_react.useRef)(/* @__PURE__ */ new Set());
+	const upgradedContactAttemptRef = (0, import_react.useRef)(/* @__PURE__ */ new Set());
 	const [demoLists, setDemoLists] = (0, import_react.useState)(() => initialLocalState.lists);
 	const [demoItems, setDemoItems] = (0, import_react.useState)(() => initialLocalState.items);
 	const [demoCatalog, setDemoCatalog] = (0, import_react.useState)(() => initialLocalState.catalog);
@@ -57540,6 +57776,7 @@ function App() {
 					setCloudLists(cached.lists);
 					setCloudItems(cached.items);
 					setCloudCatalog(cached.catalog);
+					setFamilyContacts(cached.contacts ?? []);
 					if (cached.selectedListId) setSelectedListId(cached.selectedListId);
 				}
 			} else {
@@ -57547,12 +57784,17 @@ function App() {
 				setCloudListsLoaded(false);
 				setCloudItemsLoaded(false);
 				setCloudCatalogLoaded(false);
+				setCloudContactsLoaded(false);
+				setFamilyContacts([]);
 				setSubItemsByList({});
 				setLegacyItems([]);
 				setLegacyItemsLoaded(false);
 				setLoadedSubListIds({});
 				migratedLegacyIdsRef.current.clear();
 				syncedLegacyMembersRef.current = {};
+				syncedProfileRef.current = "";
+				discoveredContactAttemptRef.current.clear();
+				upgradedContactAttemptRef.current.clear();
 			}
 		});
 	}, [initialLastUid]);
@@ -57620,12 +57862,116 @@ function App() {
 			setCloudCatalog(loaded);
 			setCloudCatalogLoaded(true);
 		}, (err) => handleFirestoreError(err, OperationType.LIST, "catalog"));
+		const unsubContacts = onSnapshot(query(collection(db, "users", uid, "contacts"), limit(50)), (snap) => {
+			const loaded = snap.docs.map((d) => {
+				const data = d.data();
+				return {
+					id: d.id,
+					ownerId: typeof data.ownerId === "string" ? data.ownerId : uid,
+					contactUid: typeof data.contactUid === "string" ? data.contactUid : d.id,
+					name: typeof data.name === "string" && data.name.trim() ? data.name.trim() : "Учасник"
+				};
+			});
+			setFamilyContacts(loaded);
+			setCloudContactsLoaded(true);
+		}, (err) => handleFirestoreError(err, OperationType.LIST, `users/${uid}/contacts`));
 		return () => {
 			unsubLists();
 			unsubLegacyItems();
 			unsubCatalog();
+			unsubContacts();
 		};
 	}, [authReady, uid]);
+	const ensureOwnPublicProfile = (0, import_react.useCallback)(async (firebaseUser) => {
+		const publicName = buildPublicDisplayName(firebaseUser);
+		const key = `${firebaseUser.uid}:${publicName}`;
+		if (syncedProfileRef.current === key) return;
+		syncedProfileRef.current = key;
+		try {
+			const profileRef = doc(db, "userProfiles", firebaseUser.uid);
+			const snap = await getDoc(profileRef);
+			if (!snap.exists()) await setDoc(profileRef, {
+				uid: firebaseUser.uid,
+				displayName: publicName,
+				updatedAt: serverTimestamp()
+			});
+			else if (snap.data()?.displayName !== publicName) await updateDoc(profileRef, {
+				displayName: publicName,
+				updatedAt: serverTimestamp()
+			});
+		} catch {
+			syncedProfileRef.current = "";
+		}
+	}, []);
+	(0, import_react.useEffect)(() => {
+		if (!authReady || !user) return;
+		ensureOwnPublicProfile(user);
+	}, [
+		authReady,
+		user,
+		ensureOwnPublicProfile
+	]);
+	(0, import_react.useEffect)(() => {
+		if (!authReady || !uid || !cloudListsLoaded || !cloudContactsLoaded) return;
+		const existingByUid = new Map(familyContacts.map((c) => [c.contactUid, c]));
+		const candidates = /* @__PURE__ */ new Map();
+		for (const list of cloudLists) {
+			if (list.ownerId && list.ownerId !== uid) {
+				const ownerFallback = sanitizePublicName(list.ownerName) || `Учасник (${list.title.slice(0, 24)})`;
+				if (!candidates.has(list.ownerId)) candidates.set(list.ownerId, ownerFallback);
+			}
+			for (const memberUid of list.memberIds || []) {
+				if (!memberUid || memberUid === uid) continue;
+				if (!candidates.has(memberUid)) {
+					const fallback = list.ownerId === memberUid ? sanitizePublicName(list.ownerName) || `Учасник (${list.title.slice(0, 24)})` : `Учасник (${list.title.slice(0, 24)})`;
+					candidates.set(memberUid, fallback);
+				}
+			}
+		}
+		for (const [otherUid, fallbackName] of candidates.entries()) {
+			if (!/^[a-zA-Z0-9_-]{1,128}$/.test(otherUid)) continue;
+			const attemptKey = `${uid}:${otherUid}`;
+			const existing = existingByUid.get(otherUid);
+			if (!existing) {
+				if (discoveredContactAttemptRef.current.has(attemptKey)) continue;
+				discoveredContactAttemptRef.current.add(attemptKey);
+				(async () => {
+					try {
+						let resolvedName = fallbackName;
+						const fromProfile = sanitizePublicName((await getDoc(doc(db, "userProfiles", otherUid)).catch(() => null))?.data()?.displayName);
+						if (fromProfile) resolvedName = fromProfile;
+						const finalName = resolvedName.slice(0, 80) || "Учасник";
+						await setDoc(doc(db, "users", uid, "contacts", otherUid), {
+							ownerId: uid,
+							contactUid: otherUid,
+							name: finalName,
+							createdAt: serverTimestamp(),
+							updatedAt: serverTimestamp()
+						});
+					} catch {}
+				})();
+			} else if (existing.name.startsWith("Учасник")) {
+				if (upgradedContactAttemptRef.current.has(attemptKey)) continue;
+				upgradedContactAttemptRef.current.add(attemptKey);
+				(async () => {
+					try {
+						const realName = sanitizePublicName((await getDoc(doc(db, "userProfiles", otherUid)).catch(() => null))?.data()?.displayName);
+						if (realName && !realName.startsWith("Учасник") && realName !== existing.name) await updateDoc(doc(db, "users", uid, "contacts", otherUid), {
+							name: realName.slice(0, 80),
+							updatedAt: serverTimestamp()
+						});
+					} catch {}
+				})();
+			}
+		}
+	}, [
+		authReady,
+		uid,
+		cloudListsLoaded,
+		cloudContactsLoaded,
+		cloudLists,
+		familyContacts
+	]);
 	const cloudListIdsKey = (0, import_react.useMemo)(() => cloudLists.map((l) => l.id).sort().join("|"), [cloudLists]);
 	(0, import_react.useEffect)(() => {
 		if (!authReady || !uid) return;
@@ -57929,6 +58275,7 @@ function App() {
 			lists: cloudLists,
 			items: cloudItems,
 			catalog: cloudCatalog,
+			contacts: familyContacts,
 			selectedListId
 		});
 	}, [
@@ -57936,6 +58283,7 @@ function App() {
 		cloudLists,
 		cloudItems,
 		cloudCatalog,
+		familyContacts,
 		selectedListId,
 		cloudListsLoaded,
 		cloudItemsLoaded,
@@ -58655,7 +59003,10 @@ function App() {
 			else {
 				const newList = {
 					id: makeId("list"),
-					...data,
+					title: data.title,
+					color: data.color,
+					isSharedWithFamily: data.isSharedWithFamily,
+					familyTags: data.familyTags,
 					ownerId: "local_user",
 					ownerName: "Я",
 					memberIds: ["local_user"]
@@ -58666,10 +59017,20 @@ function App() {
 			return;
 		}
 		if (editingList) {
+			if (editingList.ownerId !== user.uid) {
+				showSyncToast(false, "Налаштування та доступ цього списку може змінювати лише його власник");
+				return;
+			}
 			const targetId = editingList.id;
+			const baseMembers = Array.isArray(data.memberIds) ? data.memberIds : editingList.memberIds;
+			const nextMemberIds = data.isSharedWithFamily ? Array.from(/* @__PURE__ */ new Set([editingList.ownerId, ...baseMembers.filter((id) => id && id !== editingList.ownerId)])).slice(0, 10) : [editingList.ownerId];
 			setCloudLists((prev) => prev.map((l) => l.id === targetId ? {
 				...l,
-				...data
+				title: data.title,
+				color: data.color,
+				isSharedWithFamily: data.isSharedWithFamily,
+				familyTags: data.familyTags,
+				memberIds: nextMemberIds
 			} : l));
 			(async () => {
 				try {
@@ -58678,6 +59039,7 @@ function App() {
 						color: data.color,
 						isSharedWithFamily: data.isSharedWithFamily,
 						familyTags: data.familyTags,
+						memberIds: nextMemberIds,
 						updatedAt: serverTimestamp()
 					});
 				} catch (err) {
@@ -58686,13 +59048,18 @@ function App() {
 			})();
 		} else {
 			const newId = makeId("list");
-			const ownerName = (user.displayName || user.email || "Власник").slice(0, 80);
+			const ownerName = buildPublicDisplayName(user);
+			const baseMembers = Array.isArray(data.memberIds) ? data.memberIds : [];
+			const nextMemberIds = data.isSharedWithFamily ? Array.from(/* @__PURE__ */ new Set([user.uid, ...baseMembers.filter((id) => id && id !== user.uid)])).slice(0, 10) : [user.uid];
 			const newList = {
 				id: newId,
-				...data,
+				title: data.title,
+				color: data.color,
+				isSharedWithFamily: data.isSharedWithFamily,
+				familyTags: data.familyTags,
 				ownerId: user.uid,
 				ownerName,
-				memberIds: [user.uid]
+				memberIds: nextMemberIds
 			};
 			setCloudLists((prev) => [...prev, newList]);
 			setSelectedListId(newId);
@@ -58705,7 +59072,7 @@ function App() {
 						ownerName,
 						isSharedWithFamily: data.isSharedWithFamily,
 						familyTags: data.familyTags,
-						memberIds: [user.uid],
+						memberIds: nextMemberIds,
 						createdAt: serverTimestamp(),
 						updatedAt: serverTimestamp()
 					});
@@ -58713,6 +59080,31 @@ function App() {
 					handleFirestoreError(err, OperationType.CREATE, `lists/${newId}`);
 				}
 			})();
+		}
+	};
+	const handleRenameFamilyContact = async (contactUid, nextName) => {
+		const clean = nextName.trim().slice(0, 80);
+		if (!clean || !user) return;
+		setFamilyContacts((prev) => prev.map((c) => c.contactUid === contactUid ? {
+			...c,
+			name: clean
+		} : c));
+		try {
+			await updateDoc(doc(db, "users", user.uid, "contacts", contactUid), {
+				name: clean,
+				updatedAt: serverTimestamp()
+			});
+		} catch (err) {
+			reportBackgroundWriteError(err, OperationType.UPDATE, `users/${user.uid}/contacts/${contactUid}`);
+		}
+	};
+	const handleDeleteFamilyContact = async (contactUid) => {
+		if (!user) return;
+		setFamilyContacts((prev) => prev.filter((c) => c.contactUid !== contactUid));
+		try {
+			await deleteDoc(doc(db, "users", user.uid, "contacts", contactUid));
+		} catch (err) {
+			reportBackgroundWriteError(err, OperationType.DELETE, `users/${user.uid}/contacts/${contactUid}`);
 		}
 	};
 	const handleDeleteList = async (listId) => {
@@ -58839,10 +59231,21 @@ function App() {
 				message: "Досягнуто ліміт учасників сім’ї (10 осіб)."
 			};
 			const updatedMembers = [...currentMembers, user.uid];
+			await ensureOwnPublicProfile(user);
 			await updateDoc(ref, {
 				memberIds: updatedMembers,
 				updatedAt: serverTimestamp()
 			});
+			if (typeof data.ownerId === "string" && data.ownerId && data.ownerId !== user.uid && !familyContacts.some((c) => c.contactUid === data.ownerId)) {
+				const ownerContactName = sanitizePublicName(data.ownerName) || "Власник списку";
+				setDoc(doc(db, "users", user.uid, "contacts", data.ownerId), {
+					ownerId: user.uid,
+					contactUid: data.ownerId,
+					name: ownerContactName,
+					createdAt: serverTimestamp(),
+					updatedAt: serverTimestamp()
+				}).catch(() => {});
+			}
 			const joinedList = {
 				id: cleanCode,
 				title: data.title,
@@ -59502,12 +59905,16 @@ function App() {
 					activeSection === "settings" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(FamilySection, {
 						lists,
 						categories,
+						familyContacts,
+						currentUserId: user?.uid,
 						onUpdateCategories: handleUpdateCategories,
 						onJoinListByCode: handleJoinListByCode,
 						onOpenListSettings: (list) => {
 							setEditingList(list);
 							setListModalOpen(true);
 						},
+						onRenameContact: handleRenameFamilyContact,
+						onDeleteContact: handleDeleteFamilyContact,
 						widgetSettings,
 						onUpdateWidgetSettings: handleUpdateWidgetSettings,
 						resetSignal: settingsResetTick,
@@ -59959,6 +60366,8 @@ function App() {
 			/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ListSettingsModal, {
 				isOpen: listModalOpen,
 				editingList,
+				familyContacts,
+				currentUserId: user?.uid,
 				onClose: () => {
 					setListModalOpen(false);
 					setEditingList(null);
