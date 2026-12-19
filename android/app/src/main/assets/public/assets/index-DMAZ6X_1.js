@@ -53943,6 +53943,69 @@ var X = createLucideIcon("x", [["path", {
 	d: "m6 6 12 12",
 	key: "d8bk6v"
 }]]);
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
+var ZoomIn = createLucideIcon("zoom-in", [
+	["circle", {
+		cx: "11",
+		cy: "11",
+		r: "8",
+		key: "4ej97u"
+	}],
+	["line", {
+		x1: "21",
+		x2: "16.65",
+		y1: "21",
+		y2: "16.65",
+		key: "13gj7c"
+	}],
+	["line", {
+		x1: "11",
+		x2: "11",
+		y1: "8",
+		y2: "14",
+		key: "1vmskp"
+	}],
+	["line", {
+		x1: "8",
+		x2: "14",
+		y1: "11",
+		y2: "11",
+		key: "durymu"
+	}]
+]);
+/**
+* @license lucide-react v0.546.0 - ISC
+*
+* This source code is licensed under the ISC license.
+* See the LICENSE file in the root directory of this source tree.
+*/
+var ZoomOut = createLucideIcon("zoom-out", [
+	["circle", {
+		cx: "11",
+		cy: "11",
+		r: "8",
+		key: "4ej97u"
+	}],
+	["line", {
+		x1: "21",
+		x2: "16.65",
+		y1: "21",
+		y2: "16.65",
+		key: "13gj7c"
+	}],
+	["line", {
+		x1: "8",
+		x2: "14",
+		y1: "11",
+		y2: "11",
+		key: "durymu"
+	}]
+]);
 // node_modules/firebase/app/dist/esm/index.esm.js
 /**
 * @license
@@ -54643,17 +54706,84 @@ function useBodyScrollLock(locked) {
 		};
 	}, [locked]);
 }
+// src/components/PhotoLightboxModal.tsx
+var PhotoLightboxModal = ({ src, alt, subtitle, onClose }) => {
+	const [zoomedIn, setZoomedIn] = (0, import_react.useState)(false);
+	useBodyScrollLock(Boolean(src));
+	(0, import_react.useEffect)(() => {
+		setZoomedIn(false);
+	}, [src]);
+	(0, import_react.useEffect)(() => {
+		if (!src) return;
+		const onKeyDown = (e) => {
+			if (e.key === "Escape") onClose();
+		};
+		window.addEventListener("keydown", onKeyDown);
+		return () => window.removeEventListener("keydown", onKeyDown);
+	}, [src, onClose]);
+	if (!src || typeof document === "undefined") return null;
+	return (0, import_react_dom.createPortal)(/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+		role: "dialog",
+		"aria-modal": "true",
+		"aria-label": alt || "Збільшене фото",
+		className: "fixed inset-0 z-[80] bg-black/90 backdrop-blur-sm flex flex-col overscroll-contain",
+		onClick: onClose,
+		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+			className: "flex items-center justify-between gap-3 px-4 pt-[calc(0.75rem+env(safe-area-inset-top))] pb-3 text-white shrink-0",
+			onClick: (e) => e.stopPropagation(),
+			children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "min-w-0 flex-1",
+				children: [subtitle && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
+					className: "text-xs text-stone-300 truncate",
+					children: subtitle
+				}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+					className: "text-sm sm:text-base font-bold text-white truncate",
+					children: alt
+				})]
+			}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "flex items-center gap-2 shrink-0",
+				children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+					type: "button",
+					onClick: () => setZoomedIn((prev) => !prev),
+					"aria-label": zoomedIn ? "Зменшити фото" : "Збільшити фото ще більше",
+					className: "min-w-[44px] min-h-[44px] px-3 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-semibold flex items-center gap-1.5 transition-colors",
+					children: zoomedIn ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ZoomOut, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "1x" })] }) : /* @__PURE__ */ (0, import_jsx_runtime.jsxs)(import_jsx_runtime.Fragment, { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ZoomIn, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "2x" })] })
+				}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+					type: "button",
+					onClick: onClose,
+					"aria-label": "Закрити фото",
+					className: "min-w-[44px] min-h-[44px] rounded-xl bg-white/15 hover:bg-white/25 text-white flex items-center justify-center transition-colors",
+					children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X, { className: "w-5 h-5" })
+				})]
+			})]
+		}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+			className: `flex-1 flex p-3 sm:p-6 pb-[calc(1rem+env(safe-area-inset-bottom))] ${zoomedIn ? "overflow-auto items-start justify-start" : "overflow-hidden items-center justify-center"}`,
+			onClick: onClose,
+			children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("img", {
+				src,
+				alt,
+				referrerPolicy: "no-referrer",
+				onClick: (e) => {
+					e.stopPropagation();
+					setZoomedIn((prev) => !prev);
+				},
+				className: `rounded-2xl shadow-2xl transition-all duration-200 select-none cursor-pointer ${zoomedIn ? "w-[175vw] sm:w-[140vw] max-w-none h-auto object-contain m-auto" : "max-w-full max-h-full w-auto h-auto object-contain"}`
+			})
+		})]
+	}), document.body);
+};
 // src/components/ItemInfoModal.tsx
 var ItemInfoModal = ({ item, listTitle, catalog, categories = CATEGORIES, onClose, onEditItem }) => {
+	const [zoomedPhoto, setZoomedPhoto] = (0, import_react.useState)(null);
 	useBodyScrollLock(Boolean(item));
 	if (!item) return null;
 	const { whitelistMatches, blacklistMatches } = hasItemAdditionalInfo(item, catalog);
 	const priceLabel = formatPriceItem(item.priceMode, item.priceExact, item.priceMin, item.priceMax);
 	const categoryMeta = categories.find((c) => c.key === item.category) || categories[0] || CATEGORIES[0];
-	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 		className: "fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 overscroll-contain",
 		onClick: onClose,
-		children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 			className: "w-full max-w-lg bg-white dark:bg-stone-900 rounded-t-3xl sm:rounded-3xl border border-stone-200 dark:border-stone-800 max-h-[90vh] flex flex-col overflow-hidden shadow-2xl overscroll-contain",
 			onClick: (e) => e.stopPropagation(),
 			children: [
@@ -54720,10 +54850,22 @@ var ItemInfoModal = ({ item, listTitle, catalog, categories = CATEGORIES, onClos
 							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 								className: "flex items-center gap-2 text-xs font-semibold text-stone-600 dark:text-stone-300",
 								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Camera, { className: "w-4 h-4 text-amber-600" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Прикріплене фото товару" })]
-							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ResilientImage, {
-								src: item.photoUrl,
-								alt: item.name,
-								className: "w-full h-56 object-contain bg-stone-100/80 dark:bg-stone-950/60 rounded-2xl border border-stone-200 dark:border-stone-800"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+								type: "button",
+								onClick: () => setZoomedPhoto({
+									src: item.photoUrl,
+									alt: item.name
+								}),
+								"aria-label": `Збільшити фото: ${item.name}`,
+								className: "relative w-full block rounded-2xl overflow-hidden border border-stone-200 dark:border-stone-800 group",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ResilientImage, {
+									src: item.photoUrl,
+									alt: item.name,
+									className: "w-full h-56 object-contain bg-stone-100/80 dark:bg-stone-950/60"
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+									className: "absolute right-2.5 bottom-2.5 w-8 h-8 rounded-full bg-black/55 text-white flex items-center justify-center backdrop-blur-xs pointer-events-none",
+									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ZoomIn, { className: "w-4 h-4" })
+								})]
 							})]
 						}),
 						blacklistMatches.length > 0 && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -54741,10 +54883,23 @@ var ItemInfoModal = ({ item, listTitle, catalog, categories = CATEGORIES, onClos
 								className: "space-y-3",
 								children: blacklistMatches.map((bad) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 									className: "bg-white dark:bg-stone-900 rounded-xl p-3 border border-rose-200 dark:border-rose-900/60 flex flex-col sm:flex-row gap-3",
-									children: [bad.photoUrl && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ResilientImage, {
-										src: bad.photoUrl,
-										alt: bad.brandTitle,
-										className: "w-full sm:w-28 h-32 sm:h-24 object-contain bg-stone-100/80 dark:bg-stone-950/60 rounded-lg shrink-0"
+									children: [bad.photoUrl && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+										type: "button",
+										onClick: () => setZoomedPhoto({
+											src: bad.photoUrl,
+											alt: bad.brandTitle,
+											subtitle: `Не брати · ${bad.productKeyword}`
+										}),
+										"aria-label": `Збільшити фото: ${bad.brandTitle}`,
+										className: "relative w-full sm:w-28 h-32 sm:h-24 rounded-lg overflow-hidden shrink-0 group",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ResilientImage, {
+											src: bad.photoUrl,
+											alt: bad.brandTitle,
+											className: "w-full h-full object-contain bg-stone-100/80 dark:bg-stone-950/60"
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "absolute right-1.5 bottom-1.5 w-6 h-6 rounded-full bg-black/55 text-white flex items-center justify-center backdrop-blur-xs pointer-events-none",
+											children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ZoomIn, { className: "w-3.5 h-3.5" })
+										})]
 									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 										className: "flex-1 min-w-0",
 										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -54779,10 +54934,23 @@ var ItemInfoModal = ({ item, listTitle, catalog, categories = CATEGORIES, onClos
 								className: "space-y-3",
 								children: whitelistMatches.map((good) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 									className: "bg-white dark:bg-stone-900 rounded-xl p-3 border border-emerald-200 dark:border-emerald-900/60 flex flex-col sm:flex-row gap-3",
-									children: [good.photoUrl && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ResilientImage, {
-										src: good.photoUrl,
-										alt: good.brandTitle,
-										className: "w-full sm:w-28 h-32 sm:h-24 object-contain bg-stone-100/80 dark:bg-stone-950/60 rounded-lg shrink-0"
+									children: [good.photoUrl && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+										type: "button",
+										onClick: () => setZoomedPhoto({
+											src: good.photoUrl,
+											alt: good.brandTitle,
+											subtitle: `Смачне · ${good.productKeyword}`
+										}),
+										"aria-label": `Збільшити фото: ${good.brandTitle}`,
+										className: "relative w-full sm:w-28 h-32 sm:h-24 rounded-lg overflow-hidden shrink-0 group",
+										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ResilientImage, {
+											src: good.photoUrl,
+											alt: good.brandTitle,
+											className: "w-full h-full object-contain bg-stone-100/80 dark:bg-stone-950/60"
+										}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+											className: "absolute right-1.5 bottom-1.5 w-6 h-6 rounded-full bg-black/55 text-white flex items-center justify-center backdrop-blur-xs pointer-events-none",
+											children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ZoomIn, { className: "w-3.5 h-3.5" })
+										})]
 									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 										className: "flex-1 min-w-0",
 										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -54820,7 +54988,12 @@ var ItemInfoModal = ({ item, listTitle, catalog, categories = CATEGORIES, onClos
 					})]
 				})
 			]
-		})
+		}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)(PhotoLightboxModal, {
+			src: zoomedPhoto?.src ?? null,
+			alt: zoomedPhoto?.alt ?? "",
+			subtitle: zoomedPhoto?.subtitle,
+			onClose: () => setZoomedPhoto(null)
+		})]
 	});
 };
 // src/components/RoundedSelectField.tsx
@@ -55819,6 +55992,7 @@ var CatalogSection = ({ listType, catalog, categories = CATEGORIES, currentUserI
 	const [editPhotoUrl, setEditPhotoUrl] = (0, import_react.useState)("");
 	const [editUploading, setEditUploading] = (0, import_react.useState)(false);
 	const [editSaving, setEditSaving] = (0, import_react.useState)(false);
+	const [zoomedPhoto, setZoomedPhoto] = (0, import_react.useState)(null);
 	useBodyScrollLock(Boolean(editingItem));
 	const openEditModal = (item) => {
 		setEditingItem(item);
@@ -56079,7 +56253,24 @@ var CatalogSection = ({ listType, catalog, categories = CATEGORIES, currentUserI
 					const catMeta = categories.find((c) => c.key === item.category) || categories[0] || CATEGORIES[0];
 					return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 						className: `bg-white dark:bg-stone-900 rounded-2xl border overflow-hidden flex flex-col justify-between transition-shadow hover:shadow-md ${isWhitelist ? "border-stone-200 dark:border-stone-800" : "border-rose-200 dark:border-rose-900/60"}`,
-						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ResilientImage, {
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [item.photoUrl.trim().length > 0 ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
+							type: "button",
+							onClick: () => setZoomedPhoto({
+								src: item.photoUrl,
+								alt: item.brandTitle,
+								subtitle: `Продукт: ${item.productKeyword}`
+							}),
+							"aria-label": `Збільшити фото: ${item.brandTitle}`,
+							className: "relative w-full block group focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ResilientImage, {
+								src: item.photoUrl,
+								alt: item.brandTitle,
+								className: "w-full h-52 object-contain bg-stone-100/80 dark:bg-stone-950/60 transition-transform duration-200 group-hover:scale-[1.02]"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+								className: "absolute right-2.5 bottom-2.5 w-8 h-8 rounded-full bg-black/55 text-white flex items-center justify-center backdrop-blur-xs pointer-events-none",
+								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ZoomIn, { className: "w-4 h-4" })
+							})]
+						}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)(ResilientImage, {
 							src: item.photoUrl,
 							alt: item.brandTitle,
 							className: "w-full h-52 object-contain bg-stone-100/80 dark:bg-stone-950/60"
@@ -56305,6 +56496,12 @@ var CatalogSection = ({ listType, catalog, categories = CATEGORIES, currentUserI
 						})
 					]
 				})
+			}),
+			/* @__PURE__ */ (0, import_jsx_runtime.jsx)(PhotoLightboxModal, {
+				src: zoomedPhoto?.src ?? null,
+				alt: zoomedPhoto?.alt ?? "",
+				subtitle: zoomedPhoto?.subtitle,
+				onClose: () => setZoomedPhoto(null)
 			})
 		]
 	});

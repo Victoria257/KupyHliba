@@ -9,6 +9,7 @@ import {
   ShoppingCart,
   Pencil,
   X,
+  ZoomIn,
 } from 'lucide-react';
 import {
   CatalogProduct,
@@ -19,6 +20,7 @@ import {
   compressImageFile,
 } from '../types';
 import { ResilientImage } from './ResilientImage';
+import { PhotoLightboxModal } from './PhotoLightboxModal';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 
 interface CatalogSectionProps {
@@ -84,6 +86,11 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
   const [editPhotoUrl, setEditPhotoUrl] = useState('');
   const [editUploading, setEditUploading] = useState(false);
   const [editSaving, setEditSaving] = useState(false);
+  const [zoomedPhoto, setZoomedPhoto] = useState<{
+    src: string;
+    alt: string;
+    subtitle?: string;
+  } | null>(null);
 
   useBodyScrollLock(Boolean(editingItem));
 
@@ -440,11 +447,35 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
               }`}
             >
               <div>
-                <ResilientImage
-                  src={item.photoUrl}
-                  alt={item.brandTitle}
-                  className="w-full h-52 object-contain bg-stone-100/80 dark:bg-stone-950/60"
-                />
+                {item.photoUrl.trim().length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setZoomedPhoto({
+                        src: item.photoUrl,
+                        alt: item.brandTitle,
+                        subtitle: `Продукт: ${item.productKeyword}`,
+                      })
+                    }
+                    aria-label={`Збільшити фото: ${item.brandTitle}`}
+                    className="relative w-full block group focus:outline-none focus-visible:ring-2 focus-visible:ring-amber-500"
+                  >
+                    <ResilientImage
+                      src={item.photoUrl}
+                      alt={item.brandTitle}
+                      className="w-full h-52 object-contain bg-stone-100/80 dark:bg-stone-950/60 transition-transform duration-200 group-hover:scale-[1.02]"
+                    />
+                    <span className="absolute right-2.5 bottom-2.5 w-8 h-8 rounded-full bg-black/55 text-white flex items-center justify-center backdrop-blur-xs pointer-events-none">
+                      <ZoomIn className="w-4 h-4" />
+                    </span>
+                  </button>
+                ) : (
+                  <ResilientImage
+                    src={item.photoUrl}
+                    alt={item.brandTitle}
+                    className="w-full h-52 object-contain bg-stone-100/80 dark:bg-stone-950/60"
+                  />
+                )}
 
                 <div className="p-5 space-y-2">
                   {/* Unboxed metadata row */}
@@ -739,6 +770,13 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
           </div>
         </div>
       )}
+
+      <PhotoLightboxModal
+        src={zoomedPhoto?.src ?? null}
+        alt={zoomedPhoto?.alt ?? ''}
+        subtitle={zoomedPhoto?.subtitle}
+        onClose={() => setZoomedPhoto(null)}
+      />
     </div>
   );
 };

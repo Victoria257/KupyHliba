@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   X,
   ThumbsUp,
@@ -8,6 +8,7 @@ import {
   Camera,
   Pencil,
   CheckCircle2,
+  ZoomIn,
 } from 'lucide-react';
 import {
   ShoppingItem,
@@ -18,6 +19,7 @@ import {
   hasItemAdditionalInfo,
 } from '../types';
 import { ResilientImage } from './ResilientImage';
+import { PhotoLightboxModal } from './PhotoLightboxModal';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
 
 interface ItemInfoModalProps {
@@ -37,6 +39,12 @@ export const ItemInfoModal: React.FC<ItemInfoModalProps> = ({
   onClose,
   onEditItem,
 }) => {
+  const [zoomedPhoto, setZoomedPhoto] = useState<{
+    src: string;
+    alt: string;
+    subtitle?: string;
+  } | null>(null);
+
   useBodyScrollLock(Boolean(item));
 
   if (!item) return null;
@@ -145,11 +153,26 @@ export const ItemInfoModal: React.FC<ItemInfoModalProps> = ({
                 <Camera className="w-4 h-4 text-amber-600" />
                 <span>Прикріплене фото товару</span>
               </div>
-              <ResilientImage
-                src={item.photoUrl}
-                alt={item.name}
-                className="w-full h-56 object-contain bg-stone-100/80 dark:bg-stone-950/60 rounded-2xl border border-stone-200 dark:border-stone-800"
-              />
+              <button
+                type="button"
+                onClick={() =>
+                  setZoomedPhoto({
+                    src: item.photoUrl,
+                    alt: item.name,
+                  })
+                }
+                aria-label={`Збільшити фото: ${item.name}`}
+                className="relative w-full block rounded-2xl overflow-hidden border border-stone-200 dark:border-stone-800 group"
+              >
+                <ResilientImage
+                  src={item.photoUrl}
+                  alt={item.name}
+                  className="w-full h-56 object-contain bg-stone-100/80 dark:bg-stone-950/60"
+                />
+                <span className="absolute right-2.5 bottom-2.5 w-8 h-8 rounded-full bg-black/55 text-white flex items-center justify-center backdrop-blur-xs pointer-events-none">
+                  <ZoomIn className="w-4 h-4" />
+                </span>
+              </button>
             </div>
           )}
 
@@ -175,11 +198,27 @@ export const ItemInfoModal: React.FC<ItemInfoModalProps> = ({
                     className="bg-white dark:bg-stone-900 rounded-xl p-3 border border-rose-200 dark:border-rose-900/60 flex flex-col sm:flex-row gap-3"
                   >
                     {bad.photoUrl && (
-                      <ResilientImage
-                        src={bad.photoUrl}
-                        alt={bad.brandTitle}
-                        className="w-full sm:w-28 h-32 sm:h-24 object-contain bg-stone-100/80 dark:bg-stone-950/60 rounded-lg shrink-0"
-                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setZoomedPhoto({
+                            src: bad.photoUrl,
+                            alt: bad.brandTitle,
+                            subtitle: `Не брати · ${bad.productKeyword}`,
+                          })
+                        }
+                        aria-label={`Збільшити фото: ${bad.brandTitle}`}
+                        className="relative w-full sm:w-28 h-32 sm:h-24 rounded-lg overflow-hidden shrink-0 group"
+                      >
+                        <ResilientImage
+                          src={bad.photoUrl}
+                          alt={bad.brandTitle}
+                          className="w-full h-full object-contain bg-stone-100/80 dark:bg-stone-950/60"
+                        />
+                        <span className="absolute right-1.5 bottom-1.5 w-6 h-6 rounded-full bg-black/55 text-white flex items-center justify-center backdrop-blur-xs pointer-events-none">
+                          <ZoomIn className="w-3.5 h-3.5" />
+                        </span>
+                      </button>
                     )}
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2">
@@ -226,11 +265,27 @@ export const ItemInfoModal: React.FC<ItemInfoModalProps> = ({
                     className="bg-white dark:bg-stone-900 rounded-xl p-3 border border-emerald-200 dark:border-emerald-900/60 flex flex-col sm:flex-row gap-3"
                   >
                     {good.photoUrl && (
-                      <ResilientImage
-                        src={good.photoUrl}
-                        alt={good.brandTitle}
-                        className="w-full sm:w-28 h-32 sm:h-24 object-contain bg-stone-100/80 dark:bg-stone-950/60 rounded-lg shrink-0"
-                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setZoomedPhoto({
+                            src: good.photoUrl,
+                            alt: good.brandTitle,
+                            subtitle: `Смачне · ${good.productKeyword}`,
+                          })
+                        }
+                        aria-label={`Збільшити фото: ${good.brandTitle}`}
+                        className="relative w-full sm:w-28 h-32 sm:h-24 rounded-lg overflow-hidden shrink-0 group"
+                      >
+                        <ResilientImage
+                          src={good.photoUrl}
+                          alt={good.brandTitle}
+                          className="w-full h-full object-contain bg-stone-100/80 dark:bg-stone-950/60"
+                        />
+                        <span className="absolute right-1.5 bottom-1.5 w-6 h-6 rounded-full bg-black/55 text-white flex items-center justify-center backdrop-blur-xs pointer-events-none">
+                          <ZoomIn className="w-3.5 h-3.5" />
+                        </span>
+                      </button>
                     )}
                     <div className="flex-1 min-w-0">
                       <div className="flex items-center justify-between gap-2">
@@ -278,6 +333,13 @@ export const ItemInfoModal: React.FC<ItemInfoModalProps> = ({
           </button>
         </div>
       </div>
+
+      <PhotoLightboxModal
+        src={zoomedPhoto?.src ?? null}
+        alt={zoomedPhoto?.alt ?? ''}
+        subtitle={zoomedPhoto?.subtitle}
+        onClose={() => setZoomedPhoto(null)}
+      />
     </div>
   );
 };
