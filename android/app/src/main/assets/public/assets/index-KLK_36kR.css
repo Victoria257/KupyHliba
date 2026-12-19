@@ -476,10 +476,6 @@
 @layer components;
 
 @layer utilities {
-  .pointer-events-none {
-    pointer-events: none;
-  }
-
   .collapse {
     visibility: collapse;
   }
@@ -528,16 +524,16 @@
     right: 0;
   }
 
-  .right-2 {
-    right: calc(var(--spacing) * 2);
+  .right-5 {
+    right: calc(var(--spacing) * 5);
   }
 
   .bottom-0 {
     bottom: 0;
   }
 
-  .bottom-\[calc\(4\.5rem\+env\(safe-area-inset-bottom\)\)\] {
-    bottom: calc(4.5rem + env(safe-area-inset-bottom));
+  .bottom-\[calc\(5\.25rem\+env\(safe-area-inset-bottom\)\)\] {
+    bottom: calc(5.25rem + env(safe-area-inset-bottom));
   }
 
   .left-0 {
@@ -610,6 +606,10 @@
 
   .-mr-2 {
     margin-right: calc(var(--spacing) * -2);
+  }
+
+  .mr-1 {
+    margin-right: var(--spacing);
   }
 
   .mb-1 {
@@ -725,10 +725,6 @@
 
   .h-14 {
     height: calc(var(--spacing) * 14);
-  }
-
-  .h-20 {
-    height: calc(var(--spacing) * 20);
   }
 
   .h-32 {
@@ -893,10 +889,6 @@
 
   .w-16 {
     width: calc(var(--spacing) * 16);
-  }
-
-  .w-20 {
-    width: calc(var(--spacing) * 20);
   }
 
   .w-60 {
@@ -1961,10 +1953,6 @@
     background-color: var(--color-teal-500);
   }
 
-  .bg-transparent {
-    background-color: #0000;
-  }
-
   .bg-violet-50\/80 {
     background-color: #f5f3ffcc;
   }
@@ -2379,6 +2367,10 @@
 
   .break-all {
     word-break: break-all;
+  }
+
+  .whitespace-normal {
+    white-space: normal;
   }
 
   .whitespace-nowrap {
@@ -2799,17 +2791,6 @@
     :is(:where(.group):hover .group-hover\:bg-amber-200) {
       background-color: var(--color-amber-200);
     }
-
-    :is(:where(.group):hover .group-hover\:bg-amber-700) {
-      background-color: var(--color-amber-700);
-    }
-  }
-
-  :is(:where(.group):active .group-active\:scale-95) {
-    --tw-scale-x: 95%;
-    --tw-scale-y: 95%;
-    --tw-scale-z: 95%;
-    scale: var(--tw-scale-x) var(--tw-scale-y);
   }
 
   .selection\:bg-amber-200 ::selection {
@@ -2965,6 +2946,13 @@
     outline-style: none;
   }
 
+  .active\:scale-95:active {
+    --tw-scale-x: 95%;
+    --tw-scale-y: 95%;
+    --tw-scale-z: 95%;
+    scale: var(--tw-scale-x) var(--tw-scale-y);
+  }
+
   .active\:cursor-grabbing:active {
     cursor: grabbing;
   }
@@ -3036,6 +3024,10 @@
 
     .sm\:grid-cols-2 {
       grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+
+    .sm\:grid-cols-3 {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
     }
 
     .sm\:flex-row {
@@ -3146,8 +3138,8 @@
   }
 
   @media (min-width: 48rem) {
-    .md\:bottom-5 {
-      bottom: calc(var(--spacing) * 5);
+    .md\:bottom-8 {
+      bottom: calc(var(--spacing) * 8);
     }
 
     .md\:flex {

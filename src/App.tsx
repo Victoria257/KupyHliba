@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { Capacitor, registerPlugin } from '@capacitor/core';
+import { Capacitor } from '@capacitor/core';
+import { NativeGoogleAuth, WidgetBridge } from './nativeBridge';
 import {
   onIdTokenChanged,
   signInWithPopup,
@@ -87,68 +88,6 @@ import { useBodyScrollLock } from './hooks/useBodyScrollLock';
 
 type ActiveSection = 'lists' | 'whitelist' | 'blacklist' | 'settings';
 
-interface NativeGoogleAuthPlugin {
-  signIn(options: { serverClientId: string }): Promise<{
-    idToken: string;
-    email?: string | null;
-    displayName?: string | null;
-  }>;
-  signOut(): Promise<void>;
-}
-
-const NativeGoogleAuth =
-  registerPlugin<NativeGoogleAuthPlugin>('NativeGoogleAuth');
-
-interface WidgetBridgePlugin {
-  syncWidgetData(options: {
-    activeListId: string;
-    lists: Array<{ id: string; title: string }>;
-    items: Array<{
-      id: string;
-      listId: string;
-      name: string;
-      quantity: string;
-      completed: boolean;
-      categoryKey?: string;
-      categoryLabel?: string;
-      categoryColor: string;
-      categoryOrder?: number;
-      updatedAt?: number;
-      inSub?: boolean;
-    }>;
-    categories?: Array<{
-      key: string;
-      label?: string;
-      color: string;
-      order: number;
-    }>;
-    authConfig?: {
-      apiKey: string;
-      projectId: string;
-      databaseId: string;
-      refreshToken: string;
-      uid: string;
-      idToken?: string;
-      idTokenExpiresAt?: number;
-    } | null;
-  }): Promise<void>;
-  updateWidgetSettings(options: WidgetSettings): Promise<void>;
-  getWidgetSettings(): Promise<WidgetSettings>;
-  consumePendingToggles(): Promise<{
-    toggles: Array<{
-      id: string;
-      listId?: string;
-      inSub?: boolean;
-      completed: boolean;
-      updatedAt: number;
-      syncedToCloud?: boolean;
-    }>;
-    openAddProduct?: boolean;
-    openWidgetSettings?: boolean;
-  }>;
-}
-
-const WidgetBridge = registerPlugin<WidgetBridgePlugin>('WidgetBridge');
 
 interface AndroidCertHint {
   packageName?: string;
@@ -325,6 +264,7 @@ interface CachedCloudState {
   catalog: CatalogProduct[];
   contacts?: FamilyContact[];
   selectedListId?: string;
+  lastSyncedAt?: number;
 }
 
 function getLastSignedInUid(): string | null {
@@ -362,6 +302,10 @@ function loadCachedCloudState(uid: string): CachedCloudState | null {
       selectedListId:
         typeof parsed.selectedListId === 'string'
           ? parsed.selectedListId
+          : undefined,
+      lastSyncedAt:
+        typeof parsed.lastSyncedAt === 'number' && parsed.lastSyncedAt > 0
+          ? parsed.lastSyncedAt
           : undefined,
     };
   } catch {
@@ -422,6 +366,24 @@ function extractUpdatedAtMs(val: unknown): number {
     if (Number.isFinite(parsed)) return parsed;
   }
   return 0;
+}
+
+function formatUpdatedTimeLabel(ts: number): string {
+  if (!ts || !Number.isFinite(ts) || ts <= 0) return '';
+  const date = new Date(ts);
+  const now = new Date();
+  const hh = String(date.getHours()).padStart(2, '0');
+  const mm = String(date.getMinutes()).padStart(2, '0');
+  const sameDay =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+  if (sameDay) {
+    return `${hh}:${mm}`;
+  }
+  const dd = String(date.getDate()).padStart(2, '0');
+  const mo = String(date.getMonth() + 1).padStart(2, '0');
+  return `${dd}.${mo} ${hh}:${mm}`;
 }
 
 export default function App() {
@@ -495,12 +457,7 @@ export default function App() {
       const raw = window.localStorage.getItem(STORAGE_FAB_POS_KEY);
       if (!raw) return null;
       const parsed = JSON.parse(raw) as { x?: number; y?: number };
-      if (
-        typeof parsed.x === 'number' &&
-        Number.isFinite(parsed.x) &&
-        typeof parsed.y === 'number' &&
-        Number.isFinite(parsed.y)
-      ) {
+      if (typeof parsed.x === 'number' && typeof parsed.y === 'number') {
         return { x: parsed.x, y: parsed.y };
       }
       return null;
@@ -508,139 +465,29 @@ export default function App() {
       return null;
     }
   });
-  const [viewportSize, setViewportSize] = useState<{ w: number; h: number }>(() =>
-    typeof window !== 'undefined'
-      ? { w: window.innerWidth, h: window.innerHeight }
-      : { w: 390, h: 844 }
-  );
-  const [isDraggingFab, setIsDraggingFab] = useState(false);
   const fabDragRef = useRef<{
     pointerId: number;
     startClientX: number;
     startClientY: number;
     origX: number;
     origY: number;
-    lastX: number;
-    lastY: number;
     moved: boolean;
   } | null>(null);
-  const fabVisualRef = useRef<HTMLSpanElement | null>(null);
-
-  const clampFabPosition = useCallback(
-    (x: number, y: number, w = window.innerWidth, h = window.innerHeight) => ({
-      x: Math.round(Math.min(Math.max(8, x), Math.max(8, w - 64))),
-      y: Math.round(Math.min(Math.max(64, y), Math.max(64, h - 76))),
-    }),
-    []
-  );
-
-  const persistFabPosition = useCallback((pos: { x: number; y: number }) => {
-    try {
-      window.localStorage.setItem(STORAGE_FAB_POS_KEY, JSON.stringify(pos));
-    } catch {
-      // ignore
-    }
-  }, []);
 
   useEffect(() => {
     if (!fabPos) return;
-    persistFabPosition(fabPos);
-  }, [fabPos, persistFabPosition]);
-
-  useEffect(() => {
     const handleResize = () => {
-      setViewportSize({ w: window.innerWidth, h: window.innerHeight });
+      setFabPos((prev) => {
+        if (!prev) return null;
+        return {
+          x: Math.min(Math.max(12, prev.x), Math.max(12, window.innerWidth - 68)),
+          y: Math.min(Math.max(68, prev.y), Math.max(68, window.innerHeight - 84)),
+        };
+      });
     };
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
-  }, []);
-
-  useEffect(() => {
-    if (!isDraggingFab) return;
-
-    const finishDrag = (clientX?: number, clientY?: number) => {
-      const drag = fabDragRef.current;
-      if (!drag) {
-        setIsDraggingFab(false);
-        return;
-      }
-      fabDragRef.current = null;
-      setIsDraggingFab(false);
-
-      if (drag.moved) {
-        const finalRawX =
-          typeof clientX === 'number'
-            ? drag.origX + (clientX - drag.startClientX)
-            : drag.lastX;
-        const finalRawY =
-          typeof clientY === 'number'
-            ? drag.origY + (clientY - drag.startClientY)
-            : drag.lastY;
-        const finalPos = clampFabPosition(finalRawX, finalRawY);
-        setFabPos(finalPos);
-        persistFabPosition(finalPos);
-        return;
-      }
-
-      if (listsRef.current.length === 0) {
-        setEditingList(null);
-        setListModalOpen(true);
-      } else {
-        setSelectedCategory('food');
-        setAddProductOpen(true);
-      }
-    };
-
-    const handlePointerMove = (e: PointerEvent) => {
-      const drag = fabDragRef.current;
-      if (!drag || drag.pointerId !== e.pointerId) return;
-      const dx = e.clientX - drag.startClientX;
-      const dy = e.clientY - drag.startClientY;
-      if (!drag.moved && Math.hypot(dx, dy) > 10) {
-        drag.moved = true;
-      }
-      if (drag.moved) {
-        const nextPos = clampFabPosition(drag.origX + dx, drag.origY + dy);
-        drag.lastX = nextPos.x;
-        drag.lastY = nextPos.y;
-        setFabPos(nextPos);
-      }
-    };
-
-    const handlePointerUp = (e: PointerEvent) => {
-      const drag = fabDragRef.current;
-      if (!drag || drag.pointerId !== e.pointerId) return;
-      finishDrag(e.clientX, e.clientY);
-    };
-
-    const handlePointerCancel = (e: PointerEvent) => {
-      const drag = fabDragRef.current;
-      if (!drag || drag.pointerId !== e.pointerId) return;
-      if (drag.moved) {
-        finishDrag();
-      } else {
-        fabDragRef.current = null;
-        setIsDraggingFab(false);
-      }
-    };
-
-    const handleTouchMove = (e: TouchEvent) => {
-      if (fabDragRef.current) {
-        e.preventDefault();
-      }
-    };
-
-    window.addEventListener('pointermove', handlePointerMove);
-    window.addEventListener('pointerup', handlePointerUp);
-    window.addEventListener('pointercancel', handlePointerCancel);
-    window.addEventListener('touchmove', handleTouchMove, { passive: false });
-    return () => {
-      window.removeEventListener('pointermove', handlePointerMove);
-      window.removeEventListener('pointerup', handlePointerUp);
-      window.removeEventListener('pointercancel', handlePointerCancel);
-      window.removeEventListener('touchmove', handleTouchMove);
-    };
-  }, [isDraggingFab, clampFabPosition, persistFabPosition]);
+  }, [fabPos]);
 
   // Completed items bottom section collapse state
   const [completedExpanded, setCompletedExpanded] = useState<boolean>(() => {
@@ -705,9 +552,13 @@ export default function App() {
   >({});
   const migratedLegacyIdsRef = useRef<Set<string>>(new Set());
   const syncedLegacyMembersRef = useRef<Record<string, string>>({});
+  const syncedCatalogMembersRef = useRef<Record<string, string>>({});
   const syncedProfileRef = useRef<string>('');
   const discoveredContactAttemptRef = useRef<Set<string>>(new Set());
   const upgradedContactAttemptRef = useRef<Set<string>>(new Set());
+  const [lastSyncedAt, setLastSyncedAt] = useState<number>(
+    () => initialCloudCache?.lastSyncedAt || Date.now()
+  );
 
   const [demoLists, setDemoLists] = useState<ShoppingList[]>(
     () => initialLocalState.lists
@@ -854,6 +705,7 @@ export default function App() {
         setLoadedSubListIds({});
         migratedLegacyIdsRef.current.clear();
         syncedLegacyMembersRef.current = {};
+        syncedCatalogMembersRef.current = {};
         syncedProfileRef.current = '';
         discoveredContactAttemptRef.current.clear();
         upgradedContactAttemptRef.current.clear();
@@ -892,6 +744,7 @@ export default function App() {
         });
         setCloudLists(loaded);
         setCloudListsLoaded(true);
+        setLastSyncedAt(Date.now());
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'lists')
     );
@@ -937,7 +790,7 @@ export default function App() {
     const catalogQuery = query(
       collection(db, 'catalog'),
       where('memberIds', 'array-contains', uid),
-      limit(100)
+      limit(200)
     );
     const unsubCatalog = onSnapshot(
       catalogQuery,
@@ -959,6 +812,7 @@ export default function App() {
         });
         setCloudCatalog(loaded);
         setCloudCatalogLoaded(true);
+        setLastSyncedAt(Date.now());
       },
       (err) => handleFirestoreError(err, OperationType.LIST, 'catalog')
     );
@@ -1201,6 +1055,7 @@ export default function App() {
           setLoadedSubListIds((prev) =>
             prev[listId] ? prev : { ...prev, [listId]: true }
           );
+          setLastSyncedAt(Date.now());
         },
         (err) =>
           handleFirestoreError(err, OperationType.LIST, `lists/${listId}/items`)
@@ -1328,6 +1183,57 @@ export default function App() {
     legacyItems,
   ]);
 
+  const sharedFamilyMemberIds = useMemo(() => {
+    if (!uid) return [];
+    const set = new Set<string>([uid]);
+    for (const list of cloudLists) {
+      if (!list.isSharedWithFamily) continue;
+      if (list.ownerId && /^[a-zA-Z0-9_-]{1,128}$/.test(list.ownerId)) {
+        set.add(list.ownerId);
+      }
+      for (const memberUid of list.memberIds || []) {
+        if (memberUid && /^[a-zA-Z0-9_-]{1,128}$/.test(memberUid)) {
+          set.add(memberUid);
+        }
+      }
+    }
+    return Array.from(set).slice(0, 10);
+  }, [uid, cloudLists]);
+
+  // Keep "Смачне" / "Не брати" catalog entries shared with family collaborators of shared lists
+  useEffect(() => {
+    if (!authReady || !uid || !cloudListsLoaded || !cloudCatalogLoaded) return;
+
+    for (const entry of cloudCatalog) {
+      if (entry.ownerId !== uid) continue;
+      const targetMembers = [
+        entry.ownerId,
+        ...sharedFamilyMemberIds.filter((id) => id !== entry.ownerId),
+      ].slice(0, 10);
+      const currentKey = [...(entry.memberIds || [])].sort().join('|');
+      const targetKey = [...targetMembers].sort().join('|');
+      if (
+        currentKey !== targetKey &&
+        syncedCatalogMembersRef.current[entry.id] !== targetKey
+      ) {
+        syncedCatalogMembersRef.current[entry.id] = targetKey;
+        void updateDoc(doc(db, 'catalog', entry.id), {
+          memberIds: targetMembers,
+          updatedAt: serverTimestamp(),
+        }).catch(() => {
+          delete syncedCatalogMembersRef.current[entry.id];
+        });
+      }
+    }
+  }, [
+    authReady,
+    uid,
+    cloudListsLoaded,
+    cloudCatalogLoaded,
+    cloudCatalog,
+    sharedFamilyMemberIds,
+  ]);
+
   const showSyncToast = useCallback((ok: boolean, text: string) => {
     setSyncFeedback({ ok, text });
     window.setTimeout(() => {
@@ -1413,7 +1319,7 @@ export default function App() {
             query(
               collection(db, 'catalog'),
               where('memberIds', 'array-contains', uid),
-              limit(100)
+              limit(200)
             )
           ),
         ]);
@@ -1496,6 +1402,7 @@ export default function App() {
           })
         );
         setCloudCatalogLoaded(true);
+        setLastSyncedAt(Date.now());
 
         if (manual) {
           showSyncToast(true, 'Список оновлено з хмари');
@@ -1564,6 +1471,7 @@ export default function App() {
       catalog: cloudCatalog,
       contacts: familyContacts,
       selectedListId,
+      lastSyncedAt,
     });
   }, [
     uid,
@@ -1636,6 +1544,16 @@ export default function App() {
   );
 
   const purchasedItemsInView = completedVisibleItems;
+
+  const lastUpdatedLabel = useMemo(() => {
+    let latest = lastSyncedAt;
+    for (const item of visibleItems) {
+      if (item.updatedAt && item.updatedAt > latest) {
+        latest = item.updatedAt;
+      }
+    }
+    return formatUpdatedTimeLabel(latest);
+  }, [lastSyncedAt, visibleItems]);
 
   // Calculate estimated budget summary for visible items
   const budgetSummary = useMemo(() => {
@@ -2247,6 +2165,7 @@ export default function App() {
       updatedAt: now,
     };
     setCloudItems((prev) => [optimisticItem, ...prev]);
+    setLastSyncedAt(now);
 
     void (async () => {
       try {
@@ -2322,6 +2241,7 @@ export default function App() {
           : i
       )
     );
+    setLastSyncedAt(now);
     void (async () => {
       if (inSub || !inLegacy) {
         try {
@@ -2386,6 +2306,7 @@ export default function App() {
         i.id === itemId ? { ...i, ...updates, updatedAt: now } : i
       )
     );
+    setLastSyncedAt(now);
     void (async () => {
       if (targetListId && (inSub || !inLegacy)) {
         try {
@@ -2815,11 +2736,13 @@ export default function App() {
     }
 
     const newId = makeId('cat');
+    const catalogMembers =
+      sharedFamilyMemberIds.length > 0 ? sharedFamilyMemberIds : [user.uid];
     setCloudCatalog((prev) => [
       {
         id: newId,
         ownerId: user.uid,
-        memberIds: [user.uid],
+        memberIds: catalogMembers,
         ...data,
       },
       ...prev,
@@ -2828,7 +2751,7 @@ export default function App() {
       try {
         await setDoc(doc(db, 'catalog', newId), {
           ownerId: user.uid,
-          memberIds: [user.uid],
+          memberIds: catalogMembers,
           ...data,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
@@ -3180,8 +3103,14 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* Right: Manual Sync Button + Three-Dots (⋮) Overflow Menu */}
+                {/* Right: Last Updated Time + Manual Sync Button + Three-Dots (⋮) Overflow Menu */}
                 <div className="flex items-center gap-1 shrink-0">
+                  {(syncingNow || lastUpdatedLabel) && (
+                    <span className="text-[11px] sm:text-xs font-medium text-stone-400 dark:text-stone-500 tabular-nums whitespace-nowrap mr-1">
+                      {syncingNow ? 'Оновлення...' : `Оновлено ${lastUpdatedLabel}`}
+                    </span>
+                  )}
+
                   {user && (
                     <button
                       type="button"
@@ -3648,92 +3577,108 @@ export default function App() {
               </div>
             )}
 
-            {/* True Floating Draggable '+' Action Button rendered via Portal with expanded 80x80 hit target */}
+            {/* True Floating Draggable '+' Action Button rendered via Portal */}
             {typeof document !== 'undefined' &&
               createPortal(
-                (() => {
-                  const displayFabPos = fabPos
-                    ? clampFabPosition(
-                        fabPos.x,
-                        fabPos.y,
-                        viewportSize.w,
-                        viewportSize.h
-                      )
-                    : null;
-                  return (
-                    <button
-                      type="button"
-                      onPointerDown={(e) => {
-                        if (e.pointerType === 'mouse' && e.button !== 0) return;
-                        const visualRect =
-                          fabVisualRef.current?.getBoundingClientRect();
-                        const buttonRect =
-                          e.currentTarget.getBoundingClientRect();
-                        const origX = visualRect
-                          ? visualRect.left
-                          : buttonRect.left + 12;
-                        const origY = visualRect
-                          ? visualRect.top
-                          : buttonRect.top + 12;
-                        fabDragRef.current = {
-                          pointerId: e.pointerId,
-                          startClientX: e.clientX,
-                          startClientY: e.clientY,
-                          origX,
-                          origY,
-                          lastX: origX,
-                          lastY: origY,
-                          moved: false,
-                        };
-                        setIsDraggingFab(true);
-                        try {
-                          e.currentTarget.setPointerCapture(e.pointerId);
-                        } catch {
-                          // ignore
-                        }
-                      }}
-                      onContextMenu={(e) => e.preventDefault()}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter' || e.key === ' ') {
-                          e.preventDefault();
-                          if (lists.length === 0) {
-                            setEditingList(null);
-                            setListModalOpen(true);
-                          } else {
-                            setSelectedCategory('food');
-                            setAddProductOpen(true);
-                          }
-                        }
-                      }}
-                      style={
-                        displayFabPos
-                          ? {
-                              left: `${displayFabPos.x - 12}px`,
-                              top: `${displayFabPos.y - 12}px`,
-                            }
-                          : undefined
+                <button
+                  type="button"
+                  onPointerDown={(e) => {
+                    if (e.pointerType === 'mouse' && e.button !== 0) return;
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    fabDragRef.current = {
+                      pointerId: e.pointerId,
+                      startClientX: e.clientX,
+                      startClientY: e.clientY,
+                      origX: rect.left,
+                      origY: rect.top,
+                      moved: false,
+                    };
+                    try {
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                    } catch {
+                      // ignore
+                    }
+                  }}
+                  onPointerMove={(e) => {
+                    const drag = fabDragRef.current;
+                    if (!drag || drag.pointerId !== e.pointerId) return;
+                    const dx = e.clientX - drag.startClientX;
+                    const dy = e.clientY - drag.startClientY;
+                    if (!drag.moved && Math.hypot(dx, dy) > 8) {
+                      drag.moved = true;
+                    }
+                    if (drag.moved) {
+                      const nextX = Math.min(
+                        Math.max(12, drag.origX + dx),
+                        Math.max(12, window.innerWidth - 68)
+                      );
+                      const nextY = Math.min(
+                        Math.max(68, drag.origY + dy),
+                        Math.max(68, window.innerHeight - 84)
+                      );
+                      setFabPos({ x: nextX, y: nextY });
+                    }
+                  }}
+                  onPointerUp={(e) => {
+                    const drag = fabDragRef.current;
+                    if (!drag || drag.pointerId !== e.pointerId) return;
+                    fabDragRef.current = null;
+                    if (drag.moved) {
+                      const dx = e.clientX - drag.startClientX;
+                      const dy = e.clientY - drag.startClientY;
+                      const finalPos = {
+                        x: Math.min(
+                          Math.max(12, drag.origX + dx),
+                          Math.max(12, window.innerWidth - 68)
+                        ),
+                        y: Math.min(
+                          Math.max(68, drag.origY + dy),
+                          Math.max(68, window.innerHeight - 84)
+                        ),
+                      };
+                      setFabPos(finalPos);
+                      try {
+                        window.localStorage.setItem(
+                          STORAGE_FAB_POS_KEY,
+                          JSON.stringify(finalPos)
+                        );
+                      } catch {
+                        // ignore
                       }
-                      aria-label={
-                        lists.length === 0
-                          ? 'Створити новий список'
-                          : 'Додати новий продукт'
-                      }
-                      title="Натисніть, щоб додати товар, або перетягніть кнопку у зручне місце"
-                      className={`group fixed z-40 w-20 h-20 p-3 rounded-full bg-transparent flex items-center justify-center touch-none select-none cursor-pointer ${
-                        displayFabPos
-                          ? ''
-                          : 'bottom-[calc(4.5rem+env(safe-area-inset-bottom))] md:bottom-5 right-2'
-                      }`}
-                    >
-                      <span
-                        ref={fabVisualRef}
-                        className="pointer-events-none w-14 h-14 rounded-full bg-amber-600 group-hover:bg-amber-700 group-active:scale-95 text-white shadow-xl shadow-amber-600/35 ring-2 ring-white/85 dark:ring-stone-900/85 flex items-center justify-center transition-all"
-                      >
-                        <Plus className="w-7 h-7 stroke-[2.75]" />
-                      </span>
-                    </button>
-                  );
-                })(),
+                      return;
+                    }
+                    e.preventDefault();
+                    if (lists.length === 0) {
+                      setEditingList(null);
+                      setListModalOpen(true);
+                      return;
+                    }
+                    setSelectedCategory('food');
+                    setAddProductOpen(true);
+                  }}
+                  onPointerCancel={() => {
+                    fabDragRef.current = null;
+                  }}
+                  style={
+                    fabPos
+                      ? {
+                          left: `${fabPos.x}px`,
+                          top: `${fabPos.y}px`,
+                          right: 'auto',
+                          bottom: 'auto',
+                        }
+                      : undefined
+                  }
+                  aria-label={
+                    lists.length === 0
+                      ? 'Створити новий список'
+                      : 'Додати новий продукт'
+                  }
+                  title="Натисніть, щоб додати товар, або перетягніть кнопку у зручне місце"
+                  className="fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] md:bottom-8 right-5 z-40 w-14 h-14 rounded-full bg-amber-600 hover:bg-amber-700 active:scale-95 text-white shadow-xl shadow-amber-600/35 ring-2 ring-white/85 dark:ring-stone-900/85 flex items-center justify-center transition-colors touch-none select-none cursor-pointer"
+                >
+                  <Plus className="w-7 h-7 stroke-[2.75]" />
+                </button>,
                 document.body
               )}
           </div>
@@ -3744,6 +3689,7 @@ export default function App() {
             listType="whitelist"
             catalog={catalog}
             categories={categories}
+            currentUserId={user?.uid}
             onAddCatalogProduct={handleAddCatalogProduct}
             onUpdateCatalogProduct={handleUpdateCatalogProduct}
             onDeleteCatalogProduct={handleDeleteCatalogProduct}
@@ -3832,6 +3778,7 @@ export default function App() {
             listType="blacklist"
             catalog={catalog}
             categories={categories}
+            currentUserId={user?.uid}
             onAddCatalogProduct={handleAddCatalogProduct}
             onUpdateCatalogProduct={handleUpdateCatalogProduct}
             onDeleteCatalogProduct={handleDeleteCatalogProduct}
@@ -3928,6 +3875,7 @@ export default function App() {
                     setLoadedSubListIds({});
                     migratedLegacyIdsRef.current.clear();
                     syncedLegacyMembersRef.current = {};
+                    syncedCatalogMembersRef.current = {};
                     setSelectedListId(
                       demoLists[0]?.id || initialLocalState.selectedListId
                     );

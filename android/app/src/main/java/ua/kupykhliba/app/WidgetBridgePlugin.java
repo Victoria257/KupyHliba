@@ -1,6 +1,8 @@
 package ua.kupykhliba.app;
 
+import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
 import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
@@ -123,5 +125,35 @@ public class WidgetBridgePlugin extends Plugin {
         ret.put("openAddProduct", openAddProduct);
         ret.put("openWidgetSettings", openWidgetSettings);
         call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void shareText(PluginCall call) {
+        String title = call.getString("title", "Поділитись списком");
+        String text = call.getString("text", "");
+        if (text == null || text.isEmpty()) {
+            call.reject("Text is empty");
+            return;
+        }
+        Intent sendIntent = new Intent(Intent.ACTION_SEND);
+        sendIntent.setType("text/plain");
+        if (title != null && !title.isEmpty()) {
+            sendIntent.putExtra(Intent.EXTRA_SUBJECT, title);
+        }
+        sendIntent.putExtra(Intent.EXTRA_TEXT, text);
+
+        Intent chooser = Intent.createChooser(sendIntent, title != null && !title.isEmpty() ? title : "Поділитись списком");
+        Activity activity = getActivity();
+        Context context = getContext();
+        if (activity != null) {
+            activity.startActivity(chooser);
+            call.resolve();
+        } else if (context != null) {
+            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            context.startActivity(chooser);
+            call.resolve();
+        } else {
+            call.reject("Context unavailable");
+        }
     }
 }

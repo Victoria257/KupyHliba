@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { X, Users, Trash2, Check, Copy, UserCheck, Lock } from 'lucide-react';
 import {
   ShoppingList,
@@ -43,10 +43,35 @@ export const ListSettingsModal: React.FC<ListSettingsModalProps> = ({
   const [saving, setSaving] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
 
+  const titleInputRef = useRef<HTMLInputElement | null>(null);
+
   useBodyScrollLock(isOpen);
 
   const isOwner =
     !editingList || !currentUserId || editingList.ownerId === currentUserId;
+
+  useEffect(() => {
+    if (!isOpen || !isOwner) return;
+    const focusTitleInput = () => {
+      const el = titleInputRef.current;
+      if (!el || el.disabled) return;
+      el.focus();
+      const len = el.value.length;
+      try {
+        el.setSelectionRange(len, len);
+      } catch {
+        // Ignore selection errors on unsupported inputs
+      }
+    };
+    const rafId = window.requestAnimationFrame(focusTitleInput);
+    const t1 = window.setTimeout(focusTitleInput, 80);
+    const t2 = window.setTimeout(focusTitleInput, 180);
+    return () => {
+      window.cancelAnimationFrame(rafId);
+      window.clearTimeout(t1);
+      window.clearTimeout(t2);
+    };
+  }, [isOpen, isOwner, editingList?.id]);
 
   useEffect(() => {
     if (editingList) {
@@ -193,8 +218,10 @@ export const ListSettingsModal: React.FC<ListSettingsModalProps> = ({
               Назва списку *
             </label>
             <input
+              ref={titleInputRef}
               type="text"
               required
+              autoFocus={isOwner}
               disabled={!isOwner}
               maxLength={80}
               value={title}
@@ -209,7 +236,7 @@ export const ListSettingsModal: React.FC<ListSettingsModalProps> = ({
             <label className="block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-2">
               Колір списку
             </label>
-            <div className="grid grid-cols-3 gap-2">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               {(Object.keys(LIST_COLORS) as ListColorKey[]).map((key) => {
                 const theme = LIST_COLORS[key];
                 const isSelected = color === key;
@@ -219,7 +246,7 @@ export const ListSettingsModal: React.FC<ListSettingsModalProps> = ({
                     type="button"
                     disabled={!isOwner}
                     onClick={() => setColor(key)}
-                    className={`h-11 px-3 rounded-xl border flex items-center gap-2 text-xs font-medium transition-all whitespace-nowrap shrink-0 disabled:opacity-60 ${
+                    className={`min-h-[46px] py-2 px-3 rounded-xl border flex items-center gap-2 text-xs font-medium text-left whitespace-normal leading-tight transition-all disabled:opacity-60 ${
                       isSelected
                         ? `${theme.borderClass} ${theme.softBgClass} ring-2 ring-amber-500/40 font-semibold text-stone-900 dark:text-stone-100`
                         : 'border-stone-200 dark:border-stone-800 text-stone-600 dark:text-stone-400 hover:bg-stone-50 dark:hover:bg-stone-800'
@@ -228,7 +255,7 @@ export const ListSettingsModal: React.FC<ListSettingsModalProps> = ({
                     <span
                       className={`w-3.5 h-3.5 rounded-full shrink-0 ${theme.dotClass}`}
                     />
-                    <span className="truncate">{theme.label}</span>
+                    <span className="break-words">{theme.label}</span>
                   </button>
                 );
               })}

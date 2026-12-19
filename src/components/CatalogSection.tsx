@@ -25,6 +25,7 @@ interface CatalogSectionProps {
   listType: 'whitelist' | 'blacklist';
   catalog: CatalogProduct[];
   categories?: CategoryMeta[];
+  currentUserId?: string;
   onAddCatalogProduct: (data: {
     listType: 'whitelist' | 'blacklist';
     productKeyword: string;
@@ -53,6 +54,7 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
   listType,
   catalog,
   categories = CATEGORIES,
+  currentUserId,
   onAddCatalogProduct,
   onUpdateCatalogProduct,
   onDeleteCatalogProduct,
@@ -522,15 +524,17 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
                     <Pencil className="w-4 h-4" />
                   </button>
 
-                  <button
-                    type="button"
-                    onClick={() => onDeleteCatalogProduct(item.id)}
-                    aria-label="Видалити"
-                    title="Видалити"
-                    className="min-w-[40px] min-h-[40px] rounded-xl text-stone-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center justify-center transition-colors"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  {(!currentUserId || !item.ownerId || item.ownerId === currentUserId) && (
+                    <button
+                      type="button"
+                      onClick={() => onDeleteCatalogProduct(item.id)}
+                      aria-label="Видалити"
+                      title="Видалити"
+                      className="min-w-[40px] min-h-[40px] rounded-xl text-stone-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 flex items-center justify-center transition-colors"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  )}
                 </div>
               </div>
             </div>

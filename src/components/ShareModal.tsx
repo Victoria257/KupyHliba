@@ -18,6 +18,8 @@ import {
   findMatchingCatalogProducts,
 } from '../types';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
+import { Capacitor } from '@capacitor/core';
+import { WidgetBridge } from '../nativeBridge';
 
 interface ShareModalProps {
   isOpen: boolean;
@@ -155,10 +157,22 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   };
 
   const handleNativeShare = async () => {
-    if (navigator.share) {
+    const shareTitle = hideListTitle ? 'КупиХліба' : `КупиХліба: ${trimmedTitle}`;
+    if (Capacitor.isNativePlatform()) {
+      try {
+        await WidgetBridge.shareText({
+          title: shareTitle,
+          text: formattedText,
+        });
+        return;
+      } catch {
+        // Fall through to Web Share / clipboard fallback if native share fails
+      }
+    }
+    if (typeof navigator !== 'undefined' && typeof navigator.share === 'function') {
       try {
         await navigator.share({
-          title: hideListTitle ? 'КупиХліба' : `КупиХліба: ${trimmedTitle}`,
+          title: shareTitle,
           text: formattedText,
         });
       } catch {

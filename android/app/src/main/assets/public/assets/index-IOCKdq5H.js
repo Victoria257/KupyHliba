@@ -11892,10 +11892,13 @@ var require_client = /* @__PURE__ */ __commonJSMin(((exports, module) => {
 	checkDCE();
 	module.exports = require_react_dom_client_production();
 }));
-// node_modules/@firebase/util/dist/postinstall.mjs
+// src/nativeBridge.ts
 var import_react = /* @__PURE__ */ __toESM(require_react());
 var import_react_dom = require_react_dom();
 var import_client = require_client();
+var NativeGoogleAuth = registerPlugin("NativeGoogleAuth");
+var WidgetBridge = registerPlugin("WidgetBridge");
+// node_modules/@firebase/util/dist/postinstall.mjs
 /**
 * @license
 * Copyright 2025 Google LLC
@@ -55255,9 +55258,17 @@ var ShareModal = ({ isOpen, listTitle, items, catalog, categories = CATEGORIES, 
 		} catch {}
 	};
 	const handleNativeShare = async () => {
-		if (navigator.share) try {
+		const shareTitle = hideListTitle ? "КупиХліба" : `КупиХліба: ${trimmedTitle}`;
+		if (Capacitor.isNativePlatform()) try {
+			await WidgetBridge.shareText({
+				title: shareTitle,
+				text: formattedText
+			});
+			return;
+		} catch {}
+		if (typeof navigator !== "undefined" && typeof navigator.share === "function") try {
 			await navigator.share({
-				title: hideListTitle ? "КупиХліба" : `КупиХліба: ${trimmedTitle}`,
+				title: shareTitle,
 				text: formattedText
 			});
 		} catch {}
@@ -55431,8 +55442,33 @@ var ListSettingsModal = ({ isOpen, editingList, familyContacts, currentUserId, o
 	const [customTag, setCustomTag] = (0, import_react.useState)("");
 	const [saving, setSaving] = (0, import_react.useState)(false);
 	const [copiedCode, setCopiedCode] = (0, import_react.useState)(false);
+	const titleInputRef = (0, import_react.useRef)(null);
 	useBodyScrollLock(isOpen);
 	const isOwner = !editingList || !currentUserId || editingList.ownerId === currentUserId;
+	(0, import_react.useEffect)(() => {
+		if (!isOpen || !isOwner) return;
+		const focusTitleInput = () => {
+			const el = titleInputRef.current;
+			if (!el || el.disabled) return;
+			el.focus();
+			const len = el.value.length;
+			try {
+				el.setSelectionRange(len, len);
+			} catch {}
+		};
+		const rafId = window.requestAnimationFrame(focusTitleInput);
+		const t1 = window.setTimeout(focusTitleInput, 80);
+		const t2 = window.setTimeout(focusTitleInput, 180);
+		return () => {
+			window.cancelAnimationFrame(rafId);
+			window.clearTimeout(t1);
+			window.clearTimeout(t2);
+		};
+	}, [
+		isOpen,
+		isOwner,
+		editingList?.id
+	]);
 	(0, import_react.useEffect)(() => {
 		if (editingList) {
 			setTitle(editingList.title);
@@ -55552,8 +55588,10 @@ var ListSettingsModal = ({ isOpen, editingList, familyContacts, currentUserId, o
 							className: "block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-1.5",
 							children: "Назва списку *"
 						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("input", {
+							ref: titleInputRef,
 							type: "text",
 							required: true,
+							autoFocus: isOwner,
 							disabled: !isOwner,
 							maxLength: 80,
 							value: title,
@@ -55565,16 +55603,16 @@ var ListSettingsModal = ({ isOpen, editingList, familyContacts, currentUserId, o
 							className: "block text-xs font-semibold text-stone-700 dark:text-stone-300 mb-2",
 							children: "Колір списку"
 						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-							className: "grid grid-cols-3 gap-2",
+							className: "grid grid-cols-2 sm:grid-cols-3 gap-2",
 							children: Object.keys(LIST_COLORS).map((key) => {
 								const theme = LIST_COLORS[key];
 								return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 									type: "button",
 									disabled: !isOwner,
 									onClick: () => setColor(key),
-									className: `h-11 px-3 rounded-xl border flex items-center gap-2 text-xs font-medium transition-all whitespace-nowrap shrink-0 disabled:opacity-60 ${color === key ? `${theme.borderClass} ${theme.softBgClass} ring-2 ring-amber-500/40 font-semibold text-stone-900 dark:text-stone-100` : "border-stone-200 dark:border-stone-800 text-stone-600 dark:text-stone-400 hover:bg-stone-50 dark:hover:bg-stone-800"}`,
+									className: `min-h-[46px] py-2 px-3 rounded-xl border flex items-center gap-2 text-xs font-medium text-left whitespace-normal leading-tight transition-all disabled:opacity-60 ${color === key ? `${theme.borderClass} ${theme.softBgClass} ring-2 ring-amber-500/40 font-semibold text-stone-900 dark:text-stone-100` : "border-stone-200 dark:border-stone-800 text-stone-600 dark:text-stone-400 hover:bg-stone-50 dark:hover:bg-stone-800"}`,
 									children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { className: `w-3.5 h-3.5 rounded-full shrink-0 ${theme.dotClass}` }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										className: "truncate",
+										className: "break-words",
 										children: theme.label
 									})]
 								}, key);
@@ -55746,7 +55784,7 @@ var ListSettingsModal = ({ isOpen, editingList, familyContacts, currentUserId, o
 	});
 };
 // src/components/CatalogSection.tsx
-var CatalogSection = ({ listType, catalog, categories = CATEGORIES, onAddCatalogProduct, onUpdateCatalogProduct, onDeleteCatalogProduct, onQuickAddToShoppingList }) => {
+var CatalogSection = ({ listType, catalog, categories = CATEGORIES, currentUserId, onAddCatalogProduct, onUpdateCatalogProduct, onDeleteCatalogProduct, onQuickAddToShoppingList }) => {
 	const isWhitelist = listType === "whitelist";
 	const filtered = catalog.filter((c) => c.listType === listType);
 	const [showForm, setShowForm] = (0, import_react.useState)(false);
@@ -56091,7 +56129,7 @@ var CatalogSection = ({ listType, catalog, categories = CATEGORIES, onAddCatalog
 									title: "Редагувати",
 									className: "min-w-[40px] min-h-[40px] rounded-xl text-stone-500 hover:text-amber-600 hover:bg-amber-50 dark:hover:bg-amber-950/40 flex items-center justify-center transition-colors",
 									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Pencil, { className: "w-4 h-4" })
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								}), (!currentUserId || !item.ownerId || item.ownerId === currentUserId) && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 									type: "button",
 									onClick: () => onDeleteCatalogProduct(item.id),
 									"aria-label": "Видалити",
@@ -57416,8 +57454,6 @@ function usePWAInstall() {
 	};
 }
 // src/App.tsx
-var NativeGoogleAuth = registerPlugin("NativeGoogleAuth");
-var WidgetBridge = registerPlugin("WidgetBridge");
 var STORAGE_INIT_KEY = "kupykhliba_initialized_v1";
 var STORAGE_LISTS_KEY = "kupykhliba_local_lists_v1";
 var STORAGE_ITEMS_KEY = "kupykhliba_local_items_v1";
@@ -57554,7 +57590,8 @@ function loadCachedCloudState(uid) {
 			items: Array.isArray(parsed.items) ? parsed.items : [],
 			catalog: Array.isArray(parsed.catalog) ? parsed.catalog : [],
 			contacts: Array.isArray(parsed.contacts) ? parsed.contacts : [],
-			selectedListId: typeof parsed.selectedListId === "string" ? parsed.selectedListId : void 0
+			selectedListId: typeof parsed.selectedListId === "string" ? parsed.selectedListId : void 0,
+			lastSyncedAt: typeof parsed.lastSyncedAt === "number" && parsed.lastSyncedAt > 0 ? parsed.lastSyncedAt : void 0
 		};
 	} catch {
 		return null;
@@ -57593,6 +57630,15 @@ function extractUpdatedAtMs(val) {
 		if (Number.isFinite(parsed)) return parsed;
 	}
 	return 0;
+}
+function formatUpdatedTimeLabel(ts) {
+	if (!ts || !Number.isFinite(ts) || ts <= 0) return "";
+	const date = new Date(ts);
+	const now = /* @__PURE__ */ new Date();
+	const hh = String(date.getHours()).padStart(2, "0");
+	const mm = String(date.getMinutes()).padStart(2, "0");
+	if (date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate()) return `${hh}:${mm}`;
+	return `${String(date.getDate()).padStart(2, "0")}.${String(date.getMonth() + 1).padStart(2, "0")} ${hh}:${mm}`;
 }
 function App() {
 	const { isInstallable, install } = usePWAInstall();
@@ -57634,7 +57680,7 @@ function App() {
 			const raw = window.localStorage.getItem(STORAGE_FAB_POS_KEY);
 			if (!raw) return null;
 			const parsed = JSON.parse(raw);
-			if (typeof parsed.x === "number" && Number.isFinite(parsed.x) && typeof parsed.y === "number" && Number.isFinite(parsed.y)) return {
+			if (typeof parsed.x === "number" && typeof parsed.y === "number") return {
 				x: parsed.x,
 				y: parsed.y
 			};
@@ -57643,110 +57689,21 @@ function App() {
 			return null;
 		}
 	});
-	const [viewportSize, setViewportSize] = (0, import_react.useState)(() => typeof window !== "undefined" ? {
-		w: window.innerWidth,
-		h: window.innerHeight
-	} : {
-		w: 390,
-		h: 844
-	});
-	const [isDraggingFab, setIsDraggingFab] = (0, import_react.useState)(false);
 	const fabDragRef = (0, import_react.useRef)(null);
-	const fabVisualRef = (0, import_react.useRef)(null);
-	const clampFabPosition = (0, import_react.useCallback)((x, y, w = window.innerWidth, h = window.innerHeight) => ({
-		x: Math.round(Math.min(Math.max(8, x), Math.max(8, w - 64))),
-		y: Math.round(Math.min(Math.max(64, y), Math.max(64, h - 76)))
-	}), []);
-	const persistFabPosition = (0, import_react.useCallback)((pos) => {
-		try {
-			window.localStorage.setItem(STORAGE_FAB_POS_KEY, JSON.stringify(pos));
-		} catch {}
-	}, []);
 	(0, import_react.useEffect)(() => {
 		if (!fabPos) return;
-		persistFabPosition(fabPos);
-	}, [fabPos, persistFabPosition]);
-	(0, import_react.useEffect)(() => {
 		const handleResize = () => {
-			setViewportSize({
-				w: window.innerWidth,
-				h: window.innerHeight
+			setFabPos((prev) => {
+				if (!prev) return null;
+				return {
+					x: Math.min(Math.max(12, prev.x), Math.max(12, window.innerWidth - 68)),
+					y: Math.min(Math.max(68, prev.y), Math.max(68, window.innerHeight - 84))
+				};
 			});
 		};
 		window.addEventListener("resize", handleResize);
 		return () => window.removeEventListener("resize", handleResize);
-	}, []);
-	(0, import_react.useEffect)(() => {
-		if (!isDraggingFab) return;
-		const finishDrag = (clientX, clientY) => {
-			const drag = fabDragRef.current;
-			if (!drag) {
-				setIsDraggingFab(false);
-				return;
-			}
-			fabDragRef.current = null;
-			setIsDraggingFab(false);
-			if (drag.moved) {
-				const finalRawX = typeof clientX === "number" ? drag.origX + (clientX - drag.startClientX) : drag.lastX;
-				const finalRawY = typeof clientY === "number" ? drag.origY + (clientY - drag.startClientY) : drag.lastY;
-				const finalPos = clampFabPosition(finalRawX, finalRawY);
-				setFabPos(finalPos);
-				persistFabPosition(finalPos);
-				return;
-			}
-			if (listsRef.current.length === 0) {
-				setEditingList(null);
-				setListModalOpen(true);
-			} else {
-				setSelectedCategory("food");
-				setAddProductOpen(true);
-			}
-		};
-		const handlePointerMove = (e) => {
-			const drag = fabDragRef.current;
-			if (!drag || drag.pointerId !== e.pointerId) return;
-			const dx = e.clientX - drag.startClientX;
-			const dy = e.clientY - drag.startClientY;
-			if (!drag.moved && Math.hypot(dx, dy) > 10) drag.moved = true;
-			if (drag.moved) {
-				const nextPos = clampFabPosition(drag.origX + dx, drag.origY + dy);
-				drag.lastX = nextPos.x;
-				drag.lastY = nextPos.y;
-				setFabPos(nextPos);
-			}
-		};
-		const handlePointerUp = (e) => {
-			const drag = fabDragRef.current;
-			if (!drag || drag.pointerId !== e.pointerId) return;
-			finishDrag(e.clientX, e.clientY);
-		};
-		const handlePointerCancel = (e) => {
-			const drag = fabDragRef.current;
-			if (!drag || drag.pointerId !== e.pointerId) return;
-			if (drag.moved) finishDrag();
-			else {
-				fabDragRef.current = null;
-				setIsDraggingFab(false);
-			}
-		};
-		const handleTouchMove = (e) => {
-			if (fabDragRef.current) e.preventDefault();
-		};
-		window.addEventListener("pointermove", handlePointerMove);
-		window.addEventListener("pointerup", handlePointerUp);
-		window.addEventListener("pointercancel", handlePointerCancel);
-		window.addEventListener("touchmove", handleTouchMove, { passive: false });
-		return () => {
-			window.removeEventListener("pointermove", handlePointerMove);
-			window.removeEventListener("pointerup", handlePointerUp);
-			window.removeEventListener("pointercancel", handlePointerCancel);
-			window.removeEventListener("touchmove", handleTouchMove);
-		};
-	}, [
-		isDraggingFab,
-		clampFabPosition,
-		persistFabPosition
-	]);
+	}, [fabPos]);
 	const [completedExpanded, setCompletedExpanded] = (0, import_react.useState)(() => {
 		try {
 			return window.localStorage.getItem("kupykhliba_completed_expanded_v1") !== "false";
@@ -57779,9 +57736,11 @@ function App() {
 	const [loadedSubListIds, setLoadedSubListIds] = (0, import_react.useState)({});
 	const migratedLegacyIdsRef = (0, import_react.useRef)(/* @__PURE__ */ new Set());
 	const syncedLegacyMembersRef = (0, import_react.useRef)({});
+	const syncedCatalogMembersRef = (0, import_react.useRef)({});
 	const syncedProfileRef = (0, import_react.useRef)("");
 	const discoveredContactAttemptRef = (0, import_react.useRef)(/* @__PURE__ */ new Set());
 	const upgradedContactAttemptRef = (0, import_react.useRef)(/* @__PURE__ */ new Set());
+	const [lastSyncedAt, setLastSyncedAt] = (0, import_react.useState)(() => initialCloudCache?.lastSyncedAt || Date.now());
 	const [demoLists, setDemoLists] = (0, import_react.useState)(() => initialLocalState.lists);
 	const [demoItems, setDemoItems] = (0, import_react.useState)(() => initialLocalState.items);
 	const [demoCatalog, setDemoCatalog] = (0, import_react.useState)(() => initialLocalState.catalog);
@@ -57881,6 +57840,7 @@ function App() {
 				setLoadedSubListIds({});
 				migratedLegacyIdsRef.current.clear();
 				syncedLegacyMembersRef.current = {};
+				syncedCatalogMembersRef.current = {};
 				syncedProfileRef.current = "";
 				discoveredContactAttemptRef.current.clear();
 				upgradedContactAttemptRef.current.clear();
@@ -57906,6 +57866,7 @@ function App() {
 			});
 			setCloudLists(loaded);
 			setCloudListsLoaded(true);
+			setLastSyncedAt(Date.now());
 		}, (err) => handleFirestoreError(err, OperationType.LIST, "lists"));
 		const unsubLegacyItems = onSnapshot(query(collection(db, "items"), where("memberIds", "array-contains", uid), limit(200)), (snap) => {
 			const loaded = snap.docs.map((d) => {
@@ -57932,7 +57893,7 @@ function App() {
 			setLegacyItems(loaded);
 			setLegacyItemsLoaded(true);
 		}, (err) => handleFirestoreError(err, OperationType.LIST, "items"));
-		const unsubCatalog = onSnapshot(query(collection(db, "catalog"), where("memberIds", "array-contains", uid), limit(100)), (snap) => {
+		const unsubCatalog = onSnapshot(query(collection(db, "catalog"), where("memberIds", "array-contains", uid), limit(200)), (snap) => {
 			const loaded = snap.docs.map((d) => {
 				const data = d.data();
 				return {
@@ -57950,6 +57911,7 @@ function App() {
 			});
 			setCloudCatalog(loaded);
 			setCloudCatalogLoaded(true);
+			setLastSyncedAt(Date.now());
 		}, (err) => handleFirestoreError(err, OperationType.LIST, "catalog"));
 		const unsubContacts = onSnapshot(query(collection(db, "users", uid, "contacts"), limit(50)), (snap) => {
 			const loaded = snap.docs.map((d) => {
@@ -58111,6 +58073,7 @@ function App() {
 					...prev,
 					[listId]: true
 				});
+				setLastSyncedAt(Date.now());
 			}, (err) => handleFirestoreError(err, OperationType.LIST, `lists/${listId}/items`));
 		});
 		return () => {
@@ -58204,6 +58167,41 @@ function App() {
 		subItemsByList,
 		legacyItems
 	]);
+	const sharedFamilyMemberIds = (0, import_react.useMemo)(() => {
+		if (!uid) return [];
+		const set = /* @__PURE__ */ new Set([uid]);
+		for (const list of cloudLists) {
+			if (!list.isSharedWithFamily) continue;
+			if (list.ownerId && /^[a-zA-Z0-9_-]{1,128}$/.test(list.ownerId)) set.add(list.ownerId);
+			for (const memberUid of list.memberIds || []) if (memberUid && /^[a-zA-Z0-9_-]{1,128}$/.test(memberUid)) set.add(memberUid);
+		}
+		return Array.from(set).slice(0, 10);
+	}, [uid, cloudLists]);
+	(0, import_react.useEffect)(() => {
+		if (!authReady || !uid || !cloudListsLoaded || !cloudCatalogLoaded) return;
+		for (const entry of cloudCatalog) {
+			if (entry.ownerId !== uid) continue;
+			const targetMembers = [entry.ownerId, ...sharedFamilyMemberIds.filter((id) => id !== entry.ownerId)].slice(0, 10);
+			const currentKey = [...entry.memberIds || []].sort().join("|");
+			const targetKey = [...targetMembers].sort().join("|");
+			if (currentKey !== targetKey && syncedCatalogMembersRef.current[entry.id] !== targetKey) {
+				syncedCatalogMembersRef.current[entry.id] = targetKey;
+				updateDoc(doc(db, "catalog", entry.id), {
+					memberIds: targetMembers,
+					updatedAt: serverTimestamp()
+				}).catch(() => {
+					delete syncedCatalogMembersRef.current[entry.id];
+				});
+			}
+		}
+	}, [
+		authReady,
+		uid,
+		cloudListsLoaded,
+		cloudCatalogLoaded,
+		cloudCatalog,
+		sharedFamilyMemberIds
+	]);
 	const showSyncToast = (0, import_react.useCallback)((ok, text) => {
 		setSyncFeedback({
 			ok,
@@ -58247,7 +58245,7 @@ function App() {
 				listId: list.id,
 				snap: await getDocsFromServer(query(collection(db, "lists", list.id, "items"), limit(500)))
 			})));
-			const [legacySnap, catalogSnap] = await Promise.all([getDocsFromServer(query(collection(db, "items"), where("memberIds", "array-contains", uid), limit(200))), getDocsFromServer(query(collection(db, "catalog"), where("memberIds", "array-contains", uid), limit(100)))]);
+			const [legacySnap, catalogSnap] = await Promise.all([getDocsFromServer(query(collection(db, "items"), where("memberIds", "array-contains", uid), limit(200))), getDocsFromServer(query(collection(db, "catalog"), where("memberIds", "array-contains", uid), limit(200)))]);
 			const nextSubMap = {};
 			const nextLoadedSub = {};
 			for (const { listId, snap } of subResults) {
@@ -58320,6 +58318,7 @@ function App() {
 				};
 			}));
 			setCloudCatalogLoaded(true);
+			setLastSyncedAt(Date.now());
 			if (manual) showSyncToast(true, "Список оновлено з хмари");
 		} catch (err) {
 			if (manual) {
@@ -58365,7 +58364,8 @@ function App() {
 			items: cloudItems,
 			catalog: cloudCatalog,
 			contacts: familyContacts,
-			selectedListId
+			selectedListId,
+			lastSyncedAt
 		});
 	}, [
 		uid,
@@ -58405,6 +58405,11 @@ function App() {
 	const activeVisibleItems = (0, import_react.useMemo)(() => visibleItems.filter((i) => !i.completed), [visibleItems]);
 	const completedVisibleItems = (0, import_react.useMemo)(() => visibleItems.filter((i) => i.completed).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0)), [visibleItems]);
 	const purchasedItemsInView = completedVisibleItems;
+	const lastUpdatedLabel = (0, import_react.useMemo)(() => {
+		let latest = lastSyncedAt;
+		for (const item of visibleItems) if (item.updatedAt && item.updatedAt > latest) latest = item.updatedAt;
+		return formatUpdatedTimeLabel(latest);
+	}, [lastSyncedAt, visibleItems]);
 	const budgetSummary = (0, import_react.useMemo)(() => {
 		let minTotal = 0;
 		let maxTotal = 0;
@@ -58835,6 +58840,7 @@ function App() {
 			updatedAt: now
 		};
 		setCloudItems((prev) => [optimisticItem, ...prev]);
+		setLastSyncedAt(now);
 		(async () => {
 			try {
 				await setDoc(doc(db, "lists", targetList.id, "items", newId), {
@@ -58894,6 +58900,7 @@ function App() {
 			completed: nextCompleted,
 			updatedAt: now
 		} : i));
+		setLastSyncedAt(now);
 		(async () => {
 			if (inSub || !inLegacy) try {
 				await updateDoc(doc(db, "lists", item.listId, "items", item.id), {
@@ -58931,6 +58938,7 @@ function App() {
 			...updates,
 			updatedAt: now
 		} : i));
+		setLastSyncedAt(now);
 		(async () => {
 			if (targetListId && (inSub || !inLegacy)) try {
 				await updateDoc(doc(db, "lists", targetListId, "items", itemId), {
@@ -59231,17 +59239,18 @@ function App() {
 			return;
 		}
 		const newId = makeId("cat");
+		const catalogMembers = sharedFamilyMemberIds.length > 0 ? sharedFamilyMemberIds : [user.uid];
 		setCloudCatalog((prev) => [{
 			id: newId,
 			ownerId: user.uid,
-			memberIds: [user.uid],
+			memberIds: catalogMembers,
 			...data
 		}, ...prev]);
 		(async () => {
 			try {
 				await setDoc(doc(db, "catalog", newId), {
 					ownerId: user.uid,
-					memberIds: [user.uid],
+					memberIds: catalogMembers,
 					...data,
 					createdAt: serverTimestamp(),
 					updatedAt: serverTimestamp()
@@ -59491,79 +59500,86 @@ function App() {
 										})
 									}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 										className: "flex items-center gap-1 shrink-0",
-										children: [user && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-											type: "button",
-											onClick: () => void syncCloudFromServer(true),
-											disabled: syncingNow,
-											"aria-label": "Синхронізувати список",
-											title: "Оновити список з хмари",
-											className: "min-w-[42px] min-h-[42px] rounded-2xl hover:bg-stone-100 dark:hover:bg-stone-800 text-stone-600 dark:text-stone-300 flex items-center justify-center transition-colors disabled:opacity-60",
-											children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(RefreshCw, { className: `w-4 h-4 ${syncingNow ? "animate-spin text-amber-600" : ""}` })
-										}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-											className: "relative",
-											ref: moreMenuRef,
-											children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+										children: [
+											(syncingNow || lastUpdatedLabel) && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
+												className: "text-[11px] sm:text-xs font-medium text-stone-400 dark:text-stone-500 tabular-nums whitespace-nowrap mr-1",
+												children: syncingNow ? "Оновлення..." : `Оновлено ${lastUpdatedLabel}`
+											}),
+											user && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 												type: "button",
-												onClick: () => setMoreMenuOpen((prev) => !prev),
-												"aria-label": "Меню списку",
-												title: "Дії зі списком",
-												className: "min-w-[42px] min-h-[42px] rounded-2xl hover:bg-stone-100 dark:hover:bg-stone-800 text-stone-700 dark:text-stone-200 flex items-center justify-center transition-colors",
-												children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(EllipsisVertical, { className: "w-5 h-5" })
-											}), moreMenuOpen && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
-												className: "absolute right-0 top-12 z-50 w-60 max-w-[calc(100vw-2rem)] bg-white dark:bg-stone-900 rounded-xl shadow-2xl border border-stone-200/90 dark:border-stone-800 py-2 overflow-hidden",
-												children: [
-													/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-														type: "button",
-														onClick: () => {
-															setMoreMenuOpen(false);
-															setShareModalOpen(true);
-														},
-														className: "w-full px-5 py-3.5 text-left text-base font-normal text-stone-900 dark:text-stone-100 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors",
-														children: "Поділитися в месенджері"
-													}),
-													/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-														type: "button",
-														disabled: !activeList,
-														onClick: handleDuplicateActiveList,
-														className: `w-full px-5 py-3.5 text-left text-base font-normal transition-colors ${activeList ? "text-stone-900 dark:text-stone-100 hover:bg-stone-100 dark:hover:bg-stone-800" : "text-stone-300 dark:text-stone-600 cursor-not-allowed"}`,
-														children: "Дублювати"
-													}),
-													/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-														type: "button",
-														disabled: !activeList,
-														onClick: () => {
-															if (!activeList) return;
-															setMoreMenuOpen(false);
-															setEditingList(activeList);
-															setListModalOpen(true);
-														},
-														className: `w-full px-5 py-3.5 text-left text-base font-normal transition-colors ${activeList ? "text-stone-900 dark:text-stone-100 hover:bg-stone-100 dark:hover:bg-stone-800" : "text-stone-300 dark:text-stone-600 cursor-not-allowed"}`,
-														children: "Перейменувати"
-													}),
-													/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-														type: "button",
-														disabled: !activeList,
-														onClick: async () => {
-															if (!activeList) return;
-															setMoreMenuOpen(false);
-															await handleDeleteList(activeList.id);
-														},
-														className: `w-full px-5 py-3.5 text-left text-base font-normal transition-colors ${activeList ? "text-stone-900 dark:text-stone-100 hover:bg-stone-100 dark:hover:bg-stone-800" : "text-stone-300 dark:text-stone-600 cursor-not-allowed"}`,
-														children: "Видалити"
-													}),
-													/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-														type: "button",
-														disabled: purchasedItemsInView.length === 0,
-														onClick: () => {
-															setMoreMenuOpen(false);
-															setConfirmClearPurchasedOpen(true);
-														},
-														className: `w-full px-5 py-3.5 text-left text-base font-normal transition-colors ${purchasedItemsInView.length > 0 ? "text-stone-900 dark:text-stone-100 hover:bg-stone-100 dark:hover:bg-stone-800" : "text-stone-300 dark:text-stone-600 cursor-not-allowed"}`,
-														children: "Очистити куплені"
-													})
-												]
-											})]
-										})]
+												onClick: () => void syncCloudFromServer(true),
+												disabled: syncingNow,
+												"aria-label": "Синхронізувати список",
+												title: "Оновити список з хмари",
+												className: "min-w-[42px] min-h-[42px] rounded-2xl hover:bg-stone-100 dark:hover:bg-stone-800 text-stone-600 dark:text-stone-300 flex items-center justify-center transition-colors disabled:opacity-60",
+												children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(RefreshCw, { className: `w-4 h-4 ${syncingNow ? "animate-spin text-amber-600" : ""}` })
+											}),
+											/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+												className: "relative",
+												ref: moreMenuRef,
+												children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+													type: "button",
+													onClick: () => setMoreMenuOpen((prev) => !prev),
+													"aria-label": "Меню списку",
+													title: "Дії зі списком",
+													className: "min-w-[42px] min-h-[42px] rounded-2xl hover:bg-stone-100 dark:hover:bg-stone-800 text-stone-700 dark:text-stone-200 flex items-center justify-center transition-colors",
+													children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(EllipsisVertical, { className: "w-5 h-5" })
+												}), moreMenuOpen && /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+													className: "absolute right-0 top-12 z-50 w-60 max-w-[calc(100vw-2rem)] bg-white dark:bg-stone-900 rounded-xl shadow-2xl border border-stone-200/90 dark:border-stone-800 py-2 overflow-hidden",
+													children: [
+														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+															type: "button",
+															onClick: () => {
+																setMoreMenuOpen(false);
+																setShareModalOpen(true);
+															},
+															className: "w-full px-5 py-3.5 text-left text-base font-normal text-stone-900 dark:text-stone-100 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors",
+															children: "Поділитися в месенджері"
+														}),
+														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+															type: "button",
+															disabled: !activeList,
+															onClick: handleDuplicateActiveList,
+															className: `w-full px-5 py-3.5 text-left text-base font-normal transition-colors ${activeList ? "text-stone-900 dark:text-stone-100 hover:bg-stone-100 dark:hover:bg-stone-800" : "text-stone-300 dark:text-stone-600 cursor-not-allowed"}`,
+															children: "Дублювати"
+														}),
+														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+															type: "button",
+															disabled: !activeList,
+															onClick: () => {
+																if (!activeList) return;
+																setMoreMenuOpen(false);
+																setEditingList(activeList);
+																setListModalOpen(true);
+															},
+															className: `w-full px-5 py-3.5 text-left text-base font-normal transition-colors ${activeList ? "text-stone-900 dark:text-stone-100 hover:bg-stone-100 dark:hover:bg-stone-800" : "text-stone-300 dark:text-stone-600 cursor-not-allowed"}`,
+															children: "Перейменувати"
+														}),
+														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+															type: "button",
+															disabled: !activeList,
+															onClick: async () => {
+																if (!activeList) return;
+																setMoreMenuOpen(false);
+																await handleDeleteList(activeList.id);
+															},
+															className: `w-full px-5 py-3.5 text-left text-base font-normal transition-colors ${activeList ? "text-stone-900 dark:text-stone-100 hover:bg-stone-100 dark:hover:bg-stone-800" : "text-stone-300 dark:text-stone-600 cursor-not-allowed"}`,
+															children: "Видалити"
+														}),
+														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+															type: "button",
+															disabled: purchasedItemsInView.length === 0,
+															onClick: () => {
+																setMoreMenuOpen(false);
+																setConfirmClearPurchasedOpen(true);
+															},
+															className: `w-full px-5 py-3.5 text-left text-base font-normal transition-colors ${purchasedItemsInView.length > 0 ? "text-stone-900 dark:text-stone-100 hover:bg-stone-100 dark:hover:bg-stone-800" : "text-stone-300 dark:text-stone-600 cursor-not-allowed"}`,
+															children: "Очистити куплені"
+														})
+													]
+												})]
+											})
+										]
 									})]
 								}), syncFeedback && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
 									className: `mt-2.5 px-3 py-2 rounded-xl text-xs font-medium ${syncFeedback.ok ? "bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200/80 dark:border-emerald-800/60" : "bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/60"}`,
@@ -59836,64 +59852,85 @@ function App() {
 									})
 								]
 							}),
-							typeof document !== "undefined" && (0, import_react_dom.createPortal)((() => {
-								const displayFabPos = fabPos ? clampFabPosition(fabPos.x, fabPos.y, viewportSize.w, viewportSize.h) : null;
-								return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
-									type: "button",
-									onPointerDown: (e) => {
-										if (e.pointerType === "mouse" && e.button !== 0) return;
-										const visualRect = fabVisualRef.current?.getBoundingClientRect();
-										const buttonRect = e.currentTarget.getBoundingClientRect();
-										const origX = visualRect ? visualRect.left : buttonRect.left + 12;
-										const origY = visualRect ? visualRect.top : buttonRect.top + 12;
-										fabDragRef.current = {
-											pointerId: e.pointerId,
-											startClientX: e.clientX,
-											startClientY: e.clientY,
-											origX,
-											origY,
-											lastX: origX,
-											lastY: origY,
-											moved: false
+							typeof document !== "undefined" && (0, import_react_dom.createPortal)(/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								onPointerDown: (e) => {
+									if (e.pointerType === "mouse" && e.button !== 0) return;
+									const rect = e.currentTarget.getBoundingClientRect();
+									fabDragRef.current = {
+										pointerId: e.pointerId,
+										startClientX: e.clientX,
+										startClientY: e.clientY,
+										origX: rect.left,
+										origY: rect.top,
+										moved: false
+									};
+									try {
+										e.currentTarget.setPointerCapture(e.pointerId);
+									} catch {}
+								},
+								onPointerMove: (e) => {
+									const drag = fabDragRef.current;
+									if (!drag || drag.pointerId !== e.pointerId) return;
+									const dx = e.clientX - drag.startClientX;
+									const dy = e.clientY - drag.startClientY;
+									if (!drag.moved && Math.hypot(dx, dy) > 8) drag.moved = true;
+									if (drag.moved) {
+										const nextX = Math.min(Math.max(12, drag.origX + dx), Math.max(12, window.innerWidth - 68));
+										const nextY = Math.min(Math.max(68, drag.origY + dy), Math.max(68, window.innerHeight - 84));
+										setFabPos({
+											x: nextX,
+											y: nextY
+										});
+									}
+								},
+								onPointerUp: (e) => {
+									const drag = fabDragRef.current;
+									if (!drag || drag.pointerId !== e.pointerId) return;
+									fabDragRef.current = null;
+									if (drag.moved) {
+										const dx = e.clientX - drag.startClientX;
+										const dy = e.clientY - drag.startClientY;
+										const finalPos = {
+											x: Math.min(Math.max(12, drag.origX + dx), Math.max(12, window.innerWidth - 68)),
+											y: Math.min(Math.max(68, drag.origY + dy), Math.max(68, window.innerHeight - 84))
 										};
-										setIsDraggingFab(true);
+										setFabPos(finalPos);
 										try {
-											e.currentTarget.setPointerCapture(e.pointerId);
+											window.localStorage.setItem(STORAGE_FAB_POS_KEY, JSON.stringify(finalPos));
 										} catch {}
-									},
-									onContextMenu: (e) => e.preventDefault(),
-									onKeyDown: (e) => {
-										if (e.key === "Enter" || e.key === " ") {
-											e.preventDefault();
-											if (lists.length === 0) {
-												setEditingList(null);
-												setListModalOpen(true);
-											} else {
-												setSelectedCategory("food");
-												setAddProductOpen(true);
-											}
-										}
-									},
-									style: displayFabPos ? {
-										left: `${displayFabPos.x - 12}px`,
-										top: `${displayFabPos.y - 12}px`
-									} : void 0,
-									"aria-label": lists.length === 0 ? "Створити новий список" : "Додати новий продукт",
-									title: "Натисніть, щоб додати товар, або перетягніть кнопку у зручне місце",
-									className: `group fixed z-40 w-20 h-20 p-3 rounded-full bg-transparent flex items-center justify-center touch-none select-none cursor-pointer ${displayFabPos ? "" : "bottom-[calc(4.5rem+env(safe-area-inset-bottom))] md:bottom-5 right-2"}`,
-									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", {
-										ref: fabVisualRef,
-										className: "pointer-events-none w-14 h-14 rounded-full bg-amber-600 group-hover:bg-amber-700 group-active:scale-95 text-white shadow-xl shadow-amber-600/35 ring-2 ring-white/85 dark:ring-stone-900/85 flex items-center justify-center transition-all",
-										children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Plus, { className: "w-7 h-7 stroke-[2.75]" })
-									})
-								});
-							})(), document.body)
+										return;
+									}
+									e.preventDefault();
+									if (lists.length === 0) {
+										setEditingList(null);
+										setListModalOpen(true);
+										return;
+									}
+									setSelectedCategory("food");
+									setAddProductOpen(true);
+								},
+								onPointerCancel: () => {
+									fabDragRef.current = null;
+								},
+								style: fabPos ? {
+									left: `${fabPos.x}px`,
+									top: `${fabPos.y}px`,
+									right: "auto",
+									bottom: "auto"
+								} : void 0,
+								"aria-label": lists.length === 0 ? "Створити новий список" : "Додати новий продукт",
+								title: "Натисніть, щоб додати товар, або перетягніть кнопку у зручне місце",
+								className: "fixed bottom-[calc(5.25rem+env(safe-area-inset-bottom))] md:bottom-8 right-5 z-40 w-14 h-14 rounded-full bg-amber-600 hover:bg-amber-700 active:scale-95 text-white shadow-xl shadow-amber-600/35 ring-2 ring-white/85 dark:ring-stone-900/85 flex items-center justify-center transition-colors touch-none select-none cursor-pointer",
+								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Plus, { className: "w-7 h-7 stroke-[2.75]" })
+							}), document.body)
 						]
 					}),
 					activeSection === "whitelist" && /* @__PURE__ */ (0, import_jsx_runtime.jsx)(CatalogSection, {
 						listType: "whitelist",
 						catalog,
 						categories,
+						currentUserId: user?.uid,
 						onAddCatalogProduct: handleAddCatalogProduct,
 						onUpdateCatalogProduct: handleUpdateCatalogProduct,
 						onDeleteCatalogProduct: handleDeleteCatalogProduct,
@@ -59966,6 +60003,7 @@ function App() {
 						listType: "blacklist",
 						catalog,
 						categories,
+						currentUserId: user?.uid,
 						onAddCatalogProduct: handleAddCatalogProduct,
 						onUpdateCatalogProduct: handleUpdateCatalogProduct,
 						onDeleteCatalogProduct: handleDeleteCatalogProduct,
@@ -60050,6 +60088,7 @@ function App() {
 									setLoadedSubListIds({});
 									migratedLegacyIdsRef.current.clear();
 									syncedLegacyMembersRef.current = {};
+									syncedCatalogMembersRef.current = {};
 									setSelectedListId(demoLists[0]?.id || initialLocalState.selectedListId);
 									await signOut(auth);
 									if (Capacitor.isNativePlatform()) NativeGoogleAuth.signOut().catch(() => {});
