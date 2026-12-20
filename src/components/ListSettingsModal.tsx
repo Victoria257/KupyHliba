@@ -1,5 +1,14 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
-import { X, Users, Trash2, Check, Copy, UserCheck, Lock } from 'lucide-react';
+import {
+  X,
+  Users,
+  Trash2,
+  Check,
+  Copy,
+  UserCheck,
+  Lock,
+  AlertTriangle,
+} from 'lucide-react';
 import {
   ShoppingList,
   FamilyContact,
@@ -41,6 +50,8 @@ export const ListSettingsModal: React.FC<ListSettingsModalProps> = ({
   const [familyTags, setFamilyTags] = useState<string[]>([]);
   const [customTag, setCustomTag] = useState('');
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [copiedCode, setCopiedCode] = useState(false);
 
   const titleInputRef = useRef<HTMLInputElement | null>(null);
@@ -93,6 +104,8 @@ export const ListSettingsModal: React.FC<ListSettingsModalProps> = ({
     }
     setCustomTag('');
     setCopiedCode(false);
+    setConfirmDeleteOpen(false);
+    setDeleting(false);
   }, [editingList, isOpen]);
 
   // Combine saved contacts + any existing members on editingList not yet in contacts
@@ -452,11 +465,9 @@ export const ListSettingsModal: React.FC<ListSettingsModalProps> = ({
             {editingList && onDelete && isOwner ? (
               <button
                 type="button"
-                onClick={async () => {
-                  await onDelete(editingList.id);
-                  onClose();
-                }}
-                className="h-11 px-3.5 rounded-xl text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0"
+                disabled={saving || deleting}
+                onClick={() => setConfirmDeleteOpen(true)}
+                className="h-11 px-3.5 rounded-xl text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 disabled:opacity-60"
               >
                 <Trash2 className="w-4 h-4" />
                 <span>Видалити</span>
@@ -490,6 +501,74 @@ export const ListSettingsModal: React.FC<ListSettingsModalProps> = ({
           </div>
         </form>
       </div>
+
+      {confirmDeleteOpen && editingList && onDelete && (
+        <div
+          className="fixed inset-0 z-[70] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overscroll-contain"
+          onClick={() => !deleting && setConfirmDeleteOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm bg-white dark:bg-stone-900 rounded-3xl border border-stone-200 dark:border-stone-800 p-5 sm:p-6 space-y-4 shadow-2xl overscroll-contain"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-11 h-11 rounded-2xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="w-5 h-5" />
+                </div>
+                <h3 className="text-base sm:text-lg font-bold text-stone-900 dark:text-stone-100">
+                  Видалити список?
+                </h3>
+              </div>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setConfirmDeleteOpen(false)}
+                aria-label="Закрити"
+                className="min-w-[38px] min-h-[38px] -mr-1.5 -mt-1 rounded-xl flex items-center justify-center text-stone-500 hover:text-stone-900 dark:hover:text-stone-100 disabled:opacity-60"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-sm text-stone-600 dark:text-stone-300 leading-relaxed">
+              Ви впевнені, що хочете видалити список{' '}
+              <span className="font-bold text-stone-900 dark:text-stone-100">
+                «{editingList.title}»
+              </span>{' '}
+              та всі товари в ньому? Цю дію неможливо скасувати.
+            </p>
+
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={() => setConfirmDeleteOpen(false)}
+                className="h-11 rounded-2xl border border-stone-300 dark:border-stone-700 text-xs sm:text-sm font-semibold text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors disabled:opacity-60"
+              >
+                Скасувати
+              </button>
+              <button
+                type="button"
+                disabled={deleting}
+                onClick={async () => {
+                  setDeleting(true);
+                  try {
+                    await onDelete(editingList.id);
+                    setConfirmDeleteOpen(false);
+                    onClose();
+                  } finally {
+                    setDeleting(false);
+                  }
+                }}
+                className="h-11 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold transition-colors disabled:opacity-60"
+              >
+                {deleting ? 'Видалення...' : 'Так, видалити'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

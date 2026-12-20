@@ -448,11 +448,17 @@ export default function App() {
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [confirmClearPurchasedOpen, setConfirmClearPurchasedOpen] =
     useState(false);
+  const [confirmDeleteList, setConfirmDeleteList] =
+    useState<ShoppingList | null>(null);
   const moreMenuRef = useRef<HTMLDivElement | null>(null);
   const headerListMenuRef = useRef<HTMLDivElement | null>(null);
 
   useBodyScrollLock(
-    burgerOpen || addProductOpen || authModalOpen || confirmClearPurchasedOpen
+    burgerOpen ||
+      addProductOpen ||
+      authModalOpen ||
+      confirmClearPurchasedOpen ||
+      Boolean(confirmDeleteList)
   );
 
   // Fixed floating '+' button horizontal alignment (left | center | right)
@@ -3520,10 +3526,10 @@ export default function App() {
                         <button
                           type="button"
                           disabled={!activeList}
-                          onClick={async () => {
+                          onClick={() => {
                             if (!activeList) return;
                             setMoreMenuOpen(false);
-                            await handleDeleteList(activeList.id);
+                            setConfirmDeleteList(activeList);
                           }}
                           className={`w-full px-5 py-3.5 text-left text-base font-normal transition-colors ${
                             activeList
@@ -4716,6 +4722,67 @@ export default function App() {
                 className="h-11 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold transition-colors"
               >
                 Так, очистити
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Delete Shopping List Modal */}
+      {confirmDeleteList && (
+        <div
+          className="fixed inset-0 z-[70] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overscroll-contain"
+          onClick={() => setConfirmDeleteList(null)}
+        >
+          <div
+            className="w-full max-w-sm bg-white dark:bg-stone-900 rounded-3xl border border-stone-200 dark:border-stone-800 p-5 sm:p-6 space-y-4 shadow-2xl overscroll-contain"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div className="flex items-center gap-3 min-w-0">
+                <div className="w-11 h-11 rounded-2xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                  <AlertTriangle className="w-5 h-5" />
+                </div>
+                <h3 className="text-base sm:text-lg font-bold text-stone-900 dark:text-stone-100">
+                  Видалити список?
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteList(null)}
+                aria-label="Закрити"
+                className="min-w-[38px] min-h-[38px] -mr-1.5 -mt-1 rounded-xl flex items-center justify-center text-stone-500 hover:text-stone-900 dark:hover:text-stone-100"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-sm text-stone-600 dark:text-stone-300 leading-relaxed">
+              Ви впевнені, що хочете видалити список{' '}
+              <span className="font-bold text-stone-900 dark:text-stone-100">
+                «{confirmDeleteList.title}»
+              </span>{' '}
+              та всі товари в ньому? Цю дію неможливо скасувати.
+            </p>
+
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <button
+                type="button"
+                onClick={() => setConfirmDeleteList(null)}
+                className="h-11 rounded-2xl border border-stone-300 dark:border-stone-700 text-xs sm:text-sm font-semibold text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors"
+              >
+                Скасувати
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const listId = confirmDeleteList.id;
+                  setConfirmDeleteList(null);
+                  void handleDeleteList(listId);
+                }}
+                className="h-11 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold transition-colors"
+              >
+                Так, видалити
               </button>
             </div>
           </div>

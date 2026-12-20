@@ -55627,6 +55627,8 @@ var ListSettingsModal = ({ isOpen, editingList, familyContacts, currentUserId, o
 	const [familyTags, setFamilyTags] = (0, import_react.useState)([]);
 	const [customTag, setCustomTag] = (0, import_react.useState)("");
 	const [saving, setSaving] = (0, import_react.useState)(false);
+	const [deleting, setDeleting] = (0, import_react.useState)(false);
+	const [confirmDeleteOpen, setConfirmDeleteOpen] = (0, import_react.useState)(false);
 	const [copiedCode, setCopiedCode] = (0, import_react.useState)(false);
 	const titleInputRef = (0, import_react.useRef)(null);
 	useBodyScrollLock(isOpen);
@@ -55671,6 +55673,8 @@ var ListSettingsModal = ({ isOpen, editingList, familyContacts, currentUserId, o
 		}
 		setCustomTag("");
 		setCopiedCode(false);
+		setConfirmDeleteOpen(false);
+		setDeleting(false);
 	}, [editingList, isOpen]);
 	const selectableContacts = (0, import_react.useMemo)(() => {
 		const map = /* @__PURE__ */ new Map();
@@ -55735,10 +55739,10 @@ var ListSettingsModal = ({ isOpen, editingList, familyContacts, currentUserId, o
 			setSaving(false);
 		}
 	};
-	return /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+	return /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 		className: "fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 overscroll-contain",
 		onClick: onClose,
-		children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 			className: "w-full max-w-md bg-white dark:bg-stone-900 rounded-t-3xl sm:rounded-3xl border border-stone-200 dark:border-stone-800 max-h-[90vh] flex flex-col overflow-hidden shadow-2xl overscroll-contain",
 			onClick: (e) => e.stopPropagation(),
 			children: [
@@ -55942,11 +55946,9 @@ var ListSettingsModal = ({ isOpen, editingList, familyContacts, currentUserId, o
 							className: "pt-2 flex items-center justify-between gap-3 border-t border-stone-200 dark:border-stone-800",
 							children: [editingList && onDelete && isOwner ? /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
 								type: "button",
-								onClick: async () => {
-									await onDelete(editingList.id);
-									onClose();
-								},
-								className: "h-11 px-3.5 rounded-xl text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0",
+								disabled: saving || deleting,
+								onClick: () => setConfirmDeleteOpen(true),
+								className: "h-11 px-3.5 rounded-xl text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/40 text-xs font-semibold flex items-center gap-1.5 transition-colors whitespace-nowrap shrink-0 disabled:opacity-60",
 								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(Trash2, { className: "w-4 h-4" }), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("span", { children: "Видалити" })]
 							}) : /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {}), /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
 								className: "flex items-center gap-2",
@@ -55966,7 +55968,78 @@ var ListSettingsModal = ({ isOpen, editingList, familyContacts, currentUserId, o
 					]
 				})
 			]
-		})
+		}), confirmDeleteOpen && editingList && onDelete && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+			className: "fixed inset-0 z-[70] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overscroll-contain",
+			onClick: () => !deleting && setConfirmDeleteOpen(false),
+			children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+				className: "w-full max-w-sm bg-white dark:bg-stone-900 rounded-3xl border border-stone-200 dark:border-stone-800 p-5 sm:p-6 space-y-4 shadow-2xl overscroll-contain",
+				onClick: (e) => e.stopPropagation(),
+				children: [
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "flex items-start justify-between gap-3",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-center gap-3 min-w-0",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+								className: "w-11 h-11 rounded-2xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0",
+								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(TriangleAlert, { className: "w-5 h-5" })
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+								className: "text-base sm:text-lg font-bold text-stone-900 dark:text-stone-100",
+								children: "Видалити список?"
+							})]
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							type: "button",
+							disabled: deleting,
+							onClick: () => setConfirmDeleteOpen(false),
+							"aria-label": "Закрити",
+							className: "min-w-[38px] min-h-[38px] -mr-1.5 -mt-1 rounded-xl flex items-center justify-center text-stone-500 hover:text-stone-900 dark:hover:text-stone-100 disabled:opacity-60",
+							children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X, { className: "w-4 h-4" })
+						})]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+						className: "text-sm text-stone-600 dark:text-stone-300 leading-relaxed",
+						children: [
+							"Ви впевнені, що хочете видалити список",
+							" ",
+							/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+								className: "font-bold text-stone-900 dark:text-stone-100",
+								children: [
+									"«",
+									editingList.title,
+									"»"
+								]
+							}),
+							" ",
+							"та всі товари в ньому? Цю дію неможливо скасувати."
+						]
+					}),
+					/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+						className: "grid grid-cols-2 gap-2.5 pt-1",
+						children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							type: "button",
+							disabled: deleting,
+							onClick: () => setConfirmDeleteOpen(false),
+							className: "h-11 rounded-2xl border border-stone-300 dark:border-stone-700 text-xs sm:text-sm font-semibold text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors disabled:opacity-60",
+							children: "Скасувати"
+						}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+							type: "button",
+							disabled: deleting,
+							onClick: async () => {
+								setDeleting(true);
+								try {
+									await onDelete(editingList.id);
+									setConfirmDeleteOpen(false);
+									onClose();
+								} finally {
+									setDeleting(false);
+								}
+							},
+							className: "h-11 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold transition-colors disabled:opacity-60",
+							children: deleting ? "Видалення..." : "Так, видалити"
+						})]
+					})
+				]
+			})
+		})]
 	});
 };
 // src/components/CatalogSection.tsx
@@ -57918,9 +57991,10 @@ function App() {
 	const [addProductOpen, setAddProductOpen] = (0, import_react.useState)(false);
 	const [authModalOpen, setAuthModalOpen] = (0, import_react.useState)(false);
 	const [confirmClearPurchasedOpen, setConfirmClearPurchasedOpen] = (0, import_react.useState)(false);
+	const [confirmDeleteList, setConfirmDeleteList] = (0, import_react.useState)(null);
 	const moreMenuRef = (0, import_react.useRef)(null);
 	const headerListMenuRef = (0, import_react.useRef)(null);
-	useBodyScrollLock(burgerOpen || addProductOpen || authModalOpen || confirmClearPurchasedOpen);
+	useBodyScrollLock(burgerOpen || addProductOpen || authModalOpen || confirmClearPurchasedOpen || Boolean(confirmDeleteList));
 	const [fabPosition, setFabPosition] = (0, import_react.useState)(() => loadFabPosition());
 	const handleUpdateFabPosition = (0, import_react.useCallback)((next) => {
 		setFabPosition(next);
@@ -60011,10 +60085,10 @@ function App() {
 														/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
 															type: "button",
 															disabled: !activeList,
-															onClick: async () => {
+															onClick: () => {
 																if (!activeList) return;
 																setMoreMenuOpen(false);
-																await handleDeleteList(activeList.id);
+																setConfirmDeleteList(activeList);
 															},
 															className: `w-full px-5 py-3.5 text-left text-base font-normal transition-colors ${activeList ? "text-stone-900 dark:text-stone-100 hover:bg-stone-100 dark:hover:bg-stone-800" : "text-stone-300 dark:text-stone-600 cursor-not-allowed"}`,
 															children: "Видалити"
@@ -60939,6 +61013,70 @@ function App() {
 								},
 								className: "h-11 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold transition-colors",
 								children: "Так, очистити"
+							})]
+						})
+					]
+				})
+			}),
+			confirmDeleteList && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+				className: "fixed inset-0 z-[70] bg-black/60 backdrop-blur-xs flex items-center justify-center p-4 overscroll-contain",
+				onClick: () => setConfirmDeleteList(null),
+				children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					className: "w-full max-w-sm bg-white dark:bg-stone-900 rounded-3xl border border-stone-200 dark:border-stone-800 p-5 sm:p-6 space-y-4 shadow-2xl overscroll-contain",
+					onClick: (e) => e.stopPropagation(),
+					children: [
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "flex items-start justify-between gap-3",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+								className: "flex items-center gap-3 min-w-0",
+								children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
+									className: "w-11 h-11 rounded-2xl bg-rose-100 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0",
+									children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(TriangleAlert, { className: "w-5 h-5" })
+								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("h3", {
+									className: "text-base sm:text-lg font-bold text-stone-900 dark:text-stone-100",
+									children: "Видалити список?"
+								})]
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: () => setConfirmDeleteList(null),
+								"aria-label": "Закрити",
+								className: "min-w-[38px] min-h-[38px] -mr-1.5 -mt-1 rounded-xl flex items-center justify-center text-stone-500 hover:text-stone-900 dark:hover:text-stone-100",
+								children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(X, { className: "w-4 h-4" })
+							})]
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("p", {
+							className: "text-sm text-stone-600 dark:text-stone-300 leading-relaxed",
+							children: [
+								"Ви впевнені, що хочете видалити список",
+								" ",
+								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("span", {
+									className: "font-bold text-stone-900 dark:text-stone-100",
+									children: [
+										"«",
+										confirmDeleteList.title,
+										"»"
+									]
+								}),
+								" ",
+								"та всі товари в ньому? Цю дію неможливо скасувати."
+							]
+						}),
+						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+							className: "grid grid-cols-2 gap-2.5 pt-1",
+							children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: () => setConfirmDeleteList(null),
+								className: "h-11 rounded-2xl border border-stone-300 dark:border-stone-700 text-xs sm:text-sm font-semibold text-stone-700 dark:text-stone-300 hover:bg-stone-100 dark:hover:bg-stone-800 transition-colors",
+								children: "Скасувати"
+							}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("button", {
+								type: "button",
+								onClick: () => {
+									const listId = confirmDeleteList.id;
+									setConfirmDeleteList(null);
+									handleDeleteList(listId);
+								},
+								className: "h-11 rounded-2xl bg-rose-600 hover:bg-rose-700 text-white text-xs sm:text-sm font-semibold transition-colors",
+								children: "Так, видалити"
 							})]
 						})
 					]
