@@ -120,22 +120,61 @@ public final class WidgetFirebaseSync {
                 WidgetStorage.getCategoryStylesMap(context);
             Map<String, JSONObject> mergedItems = new LinkedHashMap<>();
 
-            // 2. Fetch /lists/{listId}/items for every list
-            int maxLists = Math.min(25, listIds.size());
+            // 2. Fetch /lists/{listId}/items for every list using :runQuery (same RPC as Web SDK)
+            int maxLists = Math.min(50, listIds.size());
             for (int i = 0; i < maxLists; i++) {
                 String listId = listIds.get(i);
-                String endpoint =
+                JSONObject subQuery = buildCollectionQuery("items", 500);
+                String runQueryEndpoint =
+                    "https://firestore.googleapis.com/v1/projects/" + Uri.encode(auth.projectId) +
+                    "/databases/" + Uri.encode(auth.databaseId) +
+                    "/documents/lists/" + Uri.encode(listId) +
+                    ":runQuery";
+
+                HttpResult subRes = executePostWithAuthRetry(
+                    context,
+                    auth,
+                    idToken,
+                    runQueryEndpoint,
+                    subQuery.toString()
+                );
+                if (subRes.usedToken != null && !subRes.usedToken.isEmpty()) {
+                    idToken = subRes.usedToken;
+                }
+
+                if (subRes.statusCode >= 200 && subRes.statusCode < 300) {
+                    if (!subRes.body.isEmpty()) {
+                        JSONArray rawSubArr = new JSONArray(subRes.body);
+                        for (int j = 0; j < rawSubArr.length(); j++) {
+                            JSONObject row = rawSubArr.optJSONObject(j);
+                            if (row == null) continue;
+                            JSONObject doc = row.optJSONObject("document");
+                            if (doc == null) continue;
+                            JSONObject itemObj = parseItemDocument(doc, listId, true, catMap);
+                            if (itemObj != null) {
+                                mergedItems.put(itemObj.getString("id"), itemObj);
+                            }
+                        }
+                    }
+                    continue;
+                }
+
+                // Fallback to listDocuments GET only if :runQuery fails
+                String getEndpoint =
                     "https://firestore.googleapis.com/v1/projects/" + Uri.encode(auth.projectId) +
                     "/databases/" + Uri.encode(auth.databaseId) +
                     "/documents/lists/" + Uri.encode(listId) +
                     "/items?pageSize=300";
-
-                HttpResult subRes = executeGetWithAuthRetry(context, auth, idToken, endpoint);
-                if (subRes.usedToken != null && !subRes.usedToken.isEmpty()) {
-                    idToken = subRes.usedToken;
+                HttpResult getRes = executeGetWithAuthRetry(context, auth, idToken, getEndpoint);
+                if (getRes.usedToken != null && !getRes.usedToken.isEmpty()) {
+                    idToken = getRes.usedToken;
                 }
-                if (subRes.statusCode >= 200 && subRes.statusCode < 300 && !subRes.body.isEmpty()) {
-                    JSONObject subJson = new JSONObject(subRes.body);
+                if (getRes.statusCode < 200 || getRes.statusCode >= 300) {
+                    // Never overwrite widget cache with incomplete / legacy-only data if a list subcollection failed
+                    return false;
+                }
+                if (!getRes.body.isEmpty()) {
+                    JSONObject subJson = new JSONObject(getRes.body);
                     JSONArray docsArr = subJson.optJSONArray("documents");
                     if (docsArr != null) {
                         for (int j = 0; j < docsArr.length(); j++) {
@@ -195,7 +234,7 @@ public final class WidgetFirebaseSync {
             });
 
             JSONArray finalItemsJson = new JSONArray();
-            int limit = Math.min(250, itemList.size());
+            int limit = Math.min(500, itemList.size());
             for (int i = 0; i < limit; i++) {
                 finalItemsJson.put(itemList.get(i));
             }
@@ -293,6 +332,21 @@ public final class WidgetFirebaseSync {
         JSONObject structuredQuery = new JSONObject();
         structuredQuery.put("from", fromArr);
         structuredQuery.put("where", whereObj);
+        structuredQuery.put("limit", limit);
+
+        JSONObject body = new JSONObject();
+        body.put("structuredQuery", structuredQuery);
+        return body;
+    }
+
+    private static JSONObject buildCollectionQuery(String collectionId, int limit) throws Exception {
+        JSONObject fromObj = new JSONObject();
+        fromObj.put("collectionId", collectionId);
+        JSONArray fromArr = new JSONArray();
+        fromArr.put(fromObj);
+
+        JSONObject structuredQuery = new JSONObject();
+        structuredQuery.put("from", fromArr);
         structuredQuery.put("limit", limit);
 
         JSONObject body = new JSONObject();

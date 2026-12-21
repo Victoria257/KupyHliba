@@ -533,6 +533,7 @@ export default function App() {
     Record<string, boolean>
   >({});
   const migratedLegacyIdsRef = useRef<Set<string>>(new Set());
+  const cleanedLegacyIdsRef = useRef<Set<string>>(new Set());
   const syncedLegacyMembersRef = useRef<Record<string, string>>({});
   const syncedCatalogMembersRef = useRef<Record<string, string>>({});
   const syncedProfileRef = useRef<string>('');
@@ -753,6 +754,7 @@ export default function App() {
         setLegacyItemsLoaded(false);
         setLoadedSubListIds({});
         migratedLegacyIdsRef.current.clear();
+        cleanedLegacyIdsRef.current.clear();
         syncedLegacyMembersRef.current = {};
         syncedCatalogMembersRef.current = {};
         syncedProfileRef.current = '';
@@ -1038,7 +1040,7 @@ export default function App() {
     if (!authReady || !uid) return;
 
     const activeIds = cloudListIdsKey
-      ? cloudListIdsKey.split('|').slice(0, 25)
+      ? cloudListIdsKey.split('|').slice(0, 50)
       : [];
     const activeSet = new Set(activeIds);
 
@@ -1121,7 +1123,7 @@ export default function App() {
 
   const allSubListsLoaded = useMemo(() => {
     if (!cloudListsLoaded) return false;
-    return cloudLists.slice(0, 25).every((l) => Boolean(loadedSubListIds[l.id]));
+    return cloudLists.slice(0, 50).every((l) => Boolean(loadedSubListIds[l.id]));
   }, [cloudListsLoaded, cloudLists, loadedSubListIds]);
 
   // Merge subcollection items + legacy items without clearing cached items before initial snapshots resolve
@@ -1180,11 +1182,20 @@ export default function App() {
       const parentList = listById.get(item.listId);
       if (!parentList) continue;
 
+      if (subIds.has(item.id)) {
+        if (!cleanedLegacyIdsRef.current.has(item.id)) {
+          cleanedLegacyIdsRef.current.add(item.id);
+          void deleteDoc(doc(db, 'items', item.id)).catch(() => {
+            cleanedLegacyIdsRef.current.delete(item.id);
+          });
+        }
+        continue;
+      }
+
       const targetMembers = parentList.memberIds.slice(0, 10);
 
       if (
         item.ownerId === uid &&
-        !subIds.has(item.id) &&
         !migratedLegacyIdsRef.current.has(item.id)
       ) {
         migratedLegacyIdsRef.current.add(item.id);
@@ -1204,9 +1215,19 @@ export default function App() {
           priceMax: item.priceMax,
           createdAt: serverTimestamp(),
           updatedAt: serverTimestamp(),
-        }).catch(() => {
-          migratedLegacyIdsRef.current.delete(item.id);
-        });
+        })
+          .then(() => {
+            if (!cleanedLegacyIdsRef.current.has(item.id)) {
+              cleanedLegacyIdsRef.current.add(item.id);
+              return deleteDoc(doc(db, 'items', item.id)).catch(() => {
+                cleanedLegacyIdsRef.current.delete(item.id);
+              });
+            }
+          })
+          .catch(() => {
+            migratedLegacyIdsRef.current.delete(item.id);
+          });
+        continue;
       }
 
       const itemMembersKey = [...item.memberIds].sort().join('|');
@@ -1358,7 +1379,7 @@ export default function App() {
         setCloudListsLoaded(true);
 
         const subResults = await Promise.all(
-          freshLists.slice(0, 25).map(async (list) => ({
+          freshLists.slice(0, 50).map(async (list) => ({
             listId: list.id,
             snap: await getDocsFromServer(
               query(collection(db, 'lists', list.id, 'items'), limit(500))
@@ -1756,7 +1777,7 @@ export default function App() {
           catOrderByKey.get(b.category) ?? allCategoriesForWidget.length;
         return orderA - orderB;
       })
-      .slice(0, 250)
+      .slice(0, 500)
       .map((i) => {
         const inSub =
           (subItemsByList[i.listId] || []).some((sub) => sub.id === i.id) ||
