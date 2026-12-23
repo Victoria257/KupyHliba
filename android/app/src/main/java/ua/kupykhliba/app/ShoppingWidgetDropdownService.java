@@ -99,7 +99,10 @@ public class ShoppingWidgetDropdownService extends RemoteViewsService {
 
         @Override
         public RemoteViews getLoadingView() {
-            return null;
+            return new RemoteViews(
+                context.getPackageName(),
+                R.layout.shopping_widget_item_loading
+            );
         }
 
         @Override
@@ -110,7 +113,15 @@ public class ShoppingWidgetDropdownService extends RemoteViewsService {
         @Override
         public long getItemId(int position) {
             if (position >= 0 && position < options.size()) {
-                return options.get(position).id.hashCode();
+                String id = options.get(position).id;
+                if (id != null) {
+                    long hash = 0xcbf29ce484222325L;
+                    for (int i = 0; i < id.length(); i++) {
+                        hash ^= id.charAt(i);
+                        hash *= 0x100000001b3L;
+                    }
+                    return hash;
+                }
             }
             return position;
         }

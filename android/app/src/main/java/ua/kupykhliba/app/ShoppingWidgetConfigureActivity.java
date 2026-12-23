@@ -207,7 +207,7 @@ public class ShoppingWidgetConfigureActivity extends AppCompatActivity {
                 chosenListId,
                 currentShowCompleted
             );
-            WidgetStorage.refreshAllWidgets(this);
+            WidgetStorage.fullBindAllWidgets(this);
 
             if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
                 Intent resultValue = new Intent();

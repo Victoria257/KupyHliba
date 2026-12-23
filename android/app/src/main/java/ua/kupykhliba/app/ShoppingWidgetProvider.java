@@ -3,6 +3,7 @@ package ua.kupykhliba.app;
 import android.app.PendingIntent;
 import android.appwidget.AppWidgetManager;
 import android.appwidget.AppWidgetProvider;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Color;
@@ -30,6 +31,7 @@ public class ShoppingWidgetProvider extends AppWidgetProvider {
         for (int appWidgetId : appWidgetIds) {
             updateAppWidget(context, appWidgetManager, appWidgetId);
         }
+        WidgetStorage.saveCurrentWidgetFingerprints(context);
         appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetIds, R.id.widget_list_view);
         appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetIds, R.id.widget_dropdown_list);
 
@@ -38,7 +40,7 @@ public class ShoppingWidgetProvider extends AppWidgetProvider {
         SYNC_EXECUTOR.execute(() -> {
             try {
                 WidgetFirebaseSync.syncAllBlocking(appCtx, true);
-                WidgetStorage.refreshAllWidgets(appCtx);
+                refreshWidgetsSmoothly(appCtx);
             } finally {
                 pendingResult.finish();
             }
@@ -54,6 +56,7 @@ public class ShoppingWidgetProvider extends AppWidgetProvider {
     ) {
         super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions);
         updateAppWidget(context, appWidgetManager, appWidgetId);
+        WidgetStorage.saveCurrentWidgetFingerprints(context);
         appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetId, R.id.widget_list_view);
         appWidgetManager.notifyAppWidgetViewDataChanged(appWidgetId, R.id.widget_dropdown_list);
     }
@@ -83,7 +86,7 @@ public class ShoppingWidgetProvider extends AppWidgetProvider {
             }
         } else if (ACTION_REFRESH.equals(action)) {
             WidgetStorage.setSyncing(context, true);
-            WidgetStorage.refreshAllWidgets(context);
+            updateSyncLabelOnly(context);
 
             final Context appCtx = context.getApplicationContext();
             final PendingResult pendingResult = goAsync();
@@ -92,26 +95,26 @@ public class ShoppingWidgetProvider extends AppWidgetProvider {
                     WidgetFirebaseSync.syncAllBlocking(appCtx, true);
                 } finally {
                     WidgetStorage.setSyncing(appCtx, false);
-                    WidgetStorage.refreshAllWidgets(appCtx);
+                    refreshWidgetsSmoothly(appCtx);
                     pendingResult.finish();
                 }
             });
         } else if (ACTION_TOGGLE_DROPDOWN.equals(action)) {
             boolean nextOpen = !WidgetStorage.isDropdownOpen(context);
             WidgetStorage.setDropdownOpen(context, nextOpen);
-            WidgetStorage.refreshAllWidgets(context);
+            refreshWidgetsSmoothly(context);
         } else if (ACTION_SELECT_LIST.equals(action)) {
             String listId = intent.getStringExtra(EXTRA_LIST_ID);
             if (listId != null && !listId.isEmpty()) {
                 WidgetStorage.setPinnedListId(context, listId);
-                WidgetStorage.refreshAllWidgets(context);
+                refreshWidgetsSmoothly(context);
 
                 final Context appCtx = context.getApplicationContext();
                 final PendingResult pendingResult = goAsync();
                 SYNC_EXECUTOR.execute(() -> {
                     try {
                         WidgetFirebaseSync.syncAllBlocking(appCtx, true);
-                        WidgetStorage.refreshAllWidgets(appCtx);
+                        refreshWidgetsSmoothly(appCtx);
                     } finally {
                         pendingResult.finish();
                     }
@@ -120,19 +123,67 @@ public class ShoppingWidgetProvider extends AppWidgetProvider {
         }
     }
 
-    @SuppressWarnings("deprecation")
-    public static void updateAppWidget(
-        Context context,
-        AppWidgetManager appWidgetManager,
-        int appWidgetId
-    ) {
-        WidgetStorage.WidgetSettings settings = WidgetStorage.getSettings(context);
-        WidgetStorage.ProgressStats stats = WidgetStorage.getProgressStats(context);
-        String listTitle = WidgetStorage.getDisplayTitle(context);
-        String updatedLabel = WidgetStorage.getFormattedUpdatedLabel(context);
-        boolean dropdownOpen = WidgetStorage.isDropdownOpen(context);
+    public static void updateSyncLabelOnly(Context context) {
+        AppWidgetManager manager = AppWidgetManager.getInstance(context);
+        ComponentName provider = new ComponentName(context, ShoppingWidgetProvider.class);
+        int[] appWidgetIds = manager.getAppWidgetIds(provider);
+        if (appWidgetIds == null || appWidgetIds.length == 0) return;
 
-        RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.shopping_widget);
+        WidgetStorage.WidgetSettings settings = WidgetStorage.getSettings(context);
+        boolean isDark = "dark".equals(settings.theme);
+        int secondaryText = isDark ? Color.parseColor("#A8A29E") : Color.parseColor("#78716C");
+
+        RemoteViews partial = new RemoteViews(context.getPackageName(), R.layout.shopping_widget);
+        partial.setTextViewText(
+            R.id.widget_updated_at,
+            WidgetStorage.getFormattedUpdatedLabel(context)
+        );
+        partial.setTextColor(R.id.widget_updated_at, secondaryText);
+        manager.partiallyUpdateAppWidget(appWidgetIds, partial);
+    }
+
+    public static void refreshWidgetsSmoothly(Context context) {
+        AppWidgetManager manager = AppWidgetManager.getInstance(context);
+        ComponentName provider = new ComponentName(context, ShoppingWidgetProvider.class);
+        int[] appWidgetIds = manager.getAppWidgetIds(provider);
+        if (appWidgetIds == null || appWidgetIds.length == 0) return;
+
+        boolean themeChanged = WidgetStorage.consumeThemeChanged(context);
+        boolean statsChanged = WidgetStorage.consumeStatsChanged(context);
+        boolean listChanged = WidgetStorage.consumeDisplayListChanged(context);
+        boolean dropdownChanged = WidgetStorage.consumeDropdownChanged(context);
+
+        WidgetStorage.WidgetSettings settings = WidgetStorage.getSettings(context);
+        boolean isDark = "dark".equals(settings.theme);
+        int secondaryText = isDark ? Color.parseColor("#A8A29E") : Color.parseColor("#78716C");
+
+        RemoteViews partial = new RemoteViews(context.getPackageName(), R.layout.shopping_widget);
+        partial.setTextViewText(
+            R.id.widget_updated_at,
+            WidgetStorage.getFormattedUpdatedLabel(context)
+        );
+        partial.setTextColor(R.id.widget_updated_at, secondaryText);
+
+        if (themeChanged) {
+            applyThemeChrome(context, partial);
+        }
+        if (statsChanged || themeChanged) {
+            applyStatsAndHeader(context, partial);
+        }
+
+        manager.partiallyUpdateAppWidget(appWidgetIds, partial);
+
+        if (listChanged) {
+            manager.notifyAppWidgetViewDataChanged(appWidgetIds, R.id.widget_list_view);
+        }
+        if (dropdownChanged) {
+            manager.notifyAppWidgetViewDataChanged(appWidgetIds, R.id.widget_dropdown_list);
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void applyThemeChrome(Context context, RemoteViews views) {
+        WidgetStorage.WidgetSettings settings = WidgetStorage.getSettings(context);
 
         boolean isDark = "dark".equals(settings.theme);
         int bgRes = isDark ? R.drawable.widget_bg_dark : R.drawable.widget_bg_light;
@@ -161,8 +212,6 @@ public class ShoppingWidgetProvider extends AppWidgetProvider {
             Math.max(14f, Math.min(20f, settings.fontSizeSp + 1f))
         );
         views.setTextColor(R.id.widget_subtitle, secondaryText);
-
-        views.setTextViewText(R.id.widget_updated_at, updatedLabel);
         views.setTextColor(R.id.widget_updated_at, secondaryText);
 
         views.setInt(
@@ -171,17 +220,7 @@ public class ShoppingWidgetProvider extends AppWidgetProvider {
             isDark ? R.drawable.widget_pill_bg_dark : R.drawable.widget_pill_bg_light
         );
         views.setInt(R.id.widget_list_icon, "setColorFilter", secondaryText);
-        views.setTextViewText(R.id.widget_title, listTitle);
         views.setTextColor(R.id.widget_title, primaryText);
-
-        views.setImageViewResource(
-            R.id.widget_dropdown_arrow,
-            dropdownOpen ? R.drawable.widget_ic_chevron_up : R.drawable.widget_ic_chevron_down
-        );
-        int chevronTint = dropdownOpen
-            ? Color.parseColor("#D97706")
-            : (isDark ? Color.parseColor("#D6D3D1") : Color.parseColor("#57534E"));
-        views.setInt(R.id.widget_dropdown_arrow, "setColorFilter", chevronTint);
 
         views.setInt(
             R.id.widget_settings_btn,
@@ -194,22 +233,11 @@ public class ShoppingWidgetProvider extends AppWidgetProvider {
             isDark ? Color.parseColor("#D6D3D1") : Color.parseColor("#57534E")
         );
 
-        // Progress ring & completion counter ("3 з 7 куплено")
-        views.setProgressBar(R.id.widget_progress_ring, 100, stats.percent, false);
-        views.setTextViewText(R.id.widget_progress_pct, stats.percent + "%");
         views.setTextColor(
             R.id.widget_progress_pct,
             isDark ? Color.parseColor("#4ADE80") : Color.parseColor("#15803D")
         );
-        views.setTextViewText(
-            R.id.widget_progress_label,
-            stats.completedCount + " з " + stats.totalCount + " куплено"
-        );
         views.setTextColor(R.id.widget_progress_label, primaryText);
-        views.setViewVisibility(
-            R.id.widget_progress_check,
-            stats.completedCount > 0 ? View.VISIBLE : View.GONE
-        );
 
         views.setTextColor(R.id.widget_empty_view, secondaryText);
         views.setTextViewTextSize(
@@ -218,7 +246,6 @@ public class ShoppingWidgetProvider extends AppWidgetProvider {
             settings.fontSizeSp
         );
 
-        // Footer link & refresh button colors
         int iconTint = isDark ? Color.parseColor("#D6D3D1") : Color.parseColor("#57534E");
         views.setTextColor(R.id.widget_all_lists_label, footerLinkColor);
         views.setInt(R.id.widget_folder_icon, "setColorFilter", footerLinkColor);
@@ -230,14 +257,60 @@ public class ShoppingWidgetProvider extends AppWidgetProvider {
         );
         views.setInt(R.id.widget_refresh_btn, "setColorFilter", iconTint);
 
-        views.setViewVisibility(
-            R.id.widget_dropdown_panel,
-            dropdownOpen ? View.VISIBLE : View.GONE
-        );
         views.setImageViewResource(
             R.id.widget_dropdown_bg,
             isDark ? R.drawable.widget_dropdown_bg_dark : R.drawable.widget_dropdown_bg_light
         );
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void applyStatsAndHeader(Context context, RemoteViews views) {
+        WidgetStorage.WidgetSettings settings = WidgetStorage.getSettings(context);
+        WidgetStorage.ProgressStats stats = WidgetStorage.getProgressStats(context);
+        String listTitle = WidgetStorage.getDisplayTitle(context);
+        boolean dropdownOpen = WidgetStorage.isDropdownOpen(context);
+        boolean isDark = "dark".equals(settings.theme);
+
+        views.setTextViewText(R.id.widget_title, listTitle);
+        views.setImageViewResource(
+            R.id.widget_dropdown_arrow,
+            dropdownOpen ? R.drawable.widget_ic_chevron_up : R.drawable.widget_ic_chevron_down
+        );
+        int chevronTint = dropdownOpen
+            ? Color.parseColor("#D97706")
+            : (isDark ? Color.parseColor("#D6D3D1") : Color.parseColor("#57534E"));
+        views.setInt(R.id.widget_dropdown_arrow, "setColorFilter", chevronTint);
+
+        views.setProgressBar(R.id.widget_progress_ring, 100, stats.percent, false);
+        views.setTextViewText(R.id.widget_progress_pct, stats.percent + "%");
+        views.setTextViewText(
+            R.id.widget_progress_label,
+            stats.completedCount + " з " + stats.totalCount + " куплено"
+        );
+        views.setViewVisibility(
+            R.id.widget_progress_check,
+            stats.completedCount > 0 ? View.VISIBLE : View.GONE
+        );
+
+        views.setViewVisibility(
+            R.id.widget_dropdown_panel,
+            dropdownOpen ? View.VISIBLE : View.GONE
+        );
+    }
+
+    @SuppressWarnings("deprecation")
+    public static void updateAppWidget(
+        Context context,
+        AppWidgetManager appWidgetManager,
+        int appWidgetId
+    ) {
+        RemoteViews views = new RemoteViews(context.getPackageName(), R.layout.shopping_widget);
+        views.setTextViewText(
+            R.id.widget_updated_at,
+            WidgetStorage.getFormattedUpdatedLabel(context)
+        );
+        applyThemeChrome(context, views);
+        applyStatsAndHeader(context, views);
 
         int immutableFlags =
             PendingIntent.FLAG_UPDATE_CURRENT |

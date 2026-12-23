@@ -5,6 +5,8 @@ import android.content.ComponentName;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Color;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -35,6 +37,10 @@ public final class WidgetStorage {
     private static final String KEY_LAST_SYNCED_AT = "lastSyncedAt";
     private static final String KEY_SYNCING_NOW = "syncingNow";
     private static final String KEY_SYNC_EPOCH = "syncEpoch";
+    private static final String KEY_LAST_LIST_FP = "lastListFingerprint";
+    private static final String KEY_LAST_DROPDOWN_FP = "lastDropdownFingerprint";
+    private static final String KEY_LAST_THEME_FP = "lastThemeFingerprint";
+    private static final String KEY_LAST_STATS_FP = "lastStatsFingerprint";
 
     private static final String KEY_AUTH_API_KEY = "authApiKey";
     private static final String KEY_AUTH_PROJECT_ID = "authProjectId";
@@ -881,7 +887,134 @@ public final class WidgetStorage {
         }
     }
 
-    public static void refreshAllWidgets(Context context) {
+    private static String sha256Hex(String input) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] bytes = md.digest(input.getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder(bytes.length * 2);
+            for (byte b : bytes) {
+                sb.append(Character.forDigit((b >> 4) & 0xF, 16));
+                sb.append(Character.forDigit(b & 0xF, 16));
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return String.valueOf(input.hashCode());
+        }
+    }
+
+    public static String computeDisplayListFingerprint(Context context) {
+        WidgetSettings settings = getSettings(context);
+        List<WidgetItemEntry> displayItems = getDisplayItems(context);
+        StringBuilder sb = new StringBuilder();
+        sb.append(settings.theme).append('|')
+          .append(settings.fontSizeSp).append('|')
+          .append(settings.showCompleted).append('|')
+          .append(resolveEffectiveListId(context)).append('#');
+        for (WidgetItemEntry it : displayItems) {
+            sb.append(it.id).append(':')
+              .append(it.name).append(':')
+              .append(it.quantity).append(':')
+              .append(it.completed ? '1' : '0').append(':')
+              .append(it.categoryKey).append(':')
+              .append(it.categoryLabel).append(':')
+              .append(it.dotColor).append(':')
+              .append(it.categoryOrder).append(';');
+        }
+        return sha256Hex(sb.toString());
+    }
+
+    public static String computeDropdownFingerprint(Context context) {
+        WidgetSettings settings = getSettings(context);
+        List<WidgetListEntry> lists = getLists(context);
+        StringBuilder sb = new StringBuilder();
+        sb.append(settings.theme).append('|')
+          .append(settings.fontSizeSp).append('|')
+          .append(settings.pinnedListId).append('#');
+        for (WidgetListEntry l : lists) {
+            sb.append(l.id).append(':').append(l.title).append(';');
+        }
+        return sha256Hex(sb.toString());
+    }
+
+    public static String computeThemeFingerprint(Context context) {
+        WidgetSettings settings = getSettings(context);
+        return settings.theme + "|" + settings.opacity + "|" + settings.fontSizeSp;
+    }
+
+    public static String computeStatsFingerprint(Context context) {
+        WidgetSettings settings = getSettings(context);
+        ProgressStats stats = getProgressStats(context);
+        String title = getDisplayTitle(context);
+        boolean dropdownOpen = isDropdownOpen(context);
+        return sha256Hex(
+            settings.theme + "|" +
+            title + "|" +
+            dropdownOpen + "|" +
+            stats.completedCount + "|" +
+            stats.totalCount + "|" +
+            stats.percent
+        );
+    }
+
+    public static synchronized void saveCurrentWidgetFingerprints(Context context) {
+        String listFp = computeDisplayListFingerprint(context);
+        String dropFp = computeDropdownFingerprint(context);
+        String themeFp = computeThemeFingerprint(context);
+        String statsFp = computeStatsFingerprint(context);
+        prefs(context)
+            .edit()
+            .putString(KEY_LAST_LIST_FP, listFp)
+            .putString(KEY_LAST_DROPDOWN_FP, dropFp)
+            .putString(KEY_LAST_THEME_FP, themeFp)
+            .putString(KEY_LAST_STATS_FP, statsFp)
+            .apply();
+    }
+
+    public static synchronized boolean consumeDisplayListChanged(Context context) {
+        SharedPreferences sp = prefs(context);
+        String nextFp = computeDisplayListFingerprint(context);
+        String prevFp = sp.getString(KEY_LAST_LIST_FP, "");
+        if (nextFp.equals(prevFp)) {
+            return false;
+        }
+        sp.edit().putString(KEY_LAST_LIST_FP, nextFp).apply();
+        return true;
+    }
+
+    public static synchronized boolean consumeDropdownChanged(Context context) {
+        SharedPreferences sp = prefs(context);
+        String nextFp = computeDropdownFingerprint(context);
+        String prevFp = sp.getString(KEY_LAST_DROPDOWN_FP, "");
+        if (nextFp.equals(prevFp)) {
+            return false;
+        }
+        sp.edit().putString(KEY_LAST_DROPDOWN_FP, nextFp).apply();
+        return true;
+    }
+
+    public static synchronized boolean consumeThemeChanged(Context context) {
+        SharedPreferences sp = prefs(context);
+        String nextFp = computeThemeFingerprint(context);
+        String prevFp = sp.getString(KEY_LAST_THEME_FP, "");
+        if (nextFp.equals(prevFp)) {
+            return false;
+        }
+        sp.edit().putString(KEY_LAST_THEME_FP, nextFp).apply();
+        return true;
+    }
+
+    public static synchronized boolean consumeStatsChanged(Context context) {
+        SharedPreferences sp = prefs(context);
+        String nextFp = computeStatsFingerprint(context);
+        String prevFp = sp.getString(KEY_LAST_STATS_FP, "");
+        if (nextFp.equals(prevFp)) {
+            return false;
+        }
+        sp.edit().putString(KEY_LAST_STATS_FP, nextFp).apply();
+        return true;
+    }
+
+    public static void fullBindAllWidgets(Context context) {
         AppWidgetManager manager = AppWidgetManager.getInstance(context);
         ComponentName provider = new ComponentName(context, ShoppingWidgetProvider.class);
         int[] appWidgetIds = manager.getAppWidgetIds(provider);
@@ -890,7 +1023,12 @@ public final class WidgetStorage {
         for (int appWidgetId : appWidgetIds) {
             ShoppingWidgetProvider.updateAppWidget(context, manager, appWidgetId);
         }
+        saveCurrentWidgetFingerprints(context);
         manager.notifyAppWidgetViewDataChanged(appWidgetIds, R.id.widget_list_view);
         manager.notifyAppWidgetViewDataChanged(appWidgetIds, R.id.widget_dropdown_list);
+    }
+
+    public static void refreshAllWidgets(Context context) {
+        ShoppingWidgetProvider.refreshWidgetsSmoothly(context);
     }
 }
