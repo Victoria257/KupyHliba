@@ -88,6 +88,7 @@ import { FamilySection } from './components/FamilySection';
 import { RoundedSelectField } from './components/RoundedSelectField';
 import { usePWAInstall } from './hooks/usePWAInstall';
 import { useBodyScrollLock } from './hooks/useBodyScrollLock';
+import { useSwipeToDismiss } from './hooks/useSwipeToDismiss';
 
 type ActiveSection = 'lists' | 'whitelist' | 'blacklist' | 'settings';
 
@@ -601,6 +602,14 @@ export default function App() {
   const [justAddedToast, setJustAddedToast] = useState<string | null>(null);
   const quickNameInputRef = useRef<HTMLInputElement | null>(null);
   const addModalOpenedAtRef = useRef<number>(0);
+  const addProductSheetRef = useSwipeToDismiss({
+    enabled: addProductOpen,
+    onClose: () => setAddProductOpen(false),
+  });
+  const authModalSheetRef = useSwipeToDismiss({
+    enabled: authModalOpen,
+    onClose: () => setAuthModalOpen(false),
+  });
 
   useEffect(() => {
     if (!addProductOpen) return;
@@ -4117,6 +4126,7 @@ export default function App() {
           onClick={() => setAuthModalOpen(false)}
         >
           <div
+            ref={authModalSheetRef}
             className="w-full max-w-md bg-white dark:bg-stone-900 rounded-t-3xl sm:rounded-3xl border border-stone-200 dark:border-stone-800 p-6 space-y-5 shadow-2xl overscroll-contain"
             onClick={(e) => e.stopPropagation()}
           >
@@ -4466,6 +4476,7 @@ export default function App() {
           onClick={() => setAddProductOpen(false)}
         >
           <div
+            ref={addProductSheetRef}
             className="w-full max-w-lg bg-white dark:bg-stone-900 rounded-t-3xl sm:rounded-3xl border border-stone-200 dark:border-stone-800 p-4 sm:p-6 space-y-4 shadow-2xl overflow-hidden overscroll-contain"
             onClick={(e) => e.stopPropagation()}
           >

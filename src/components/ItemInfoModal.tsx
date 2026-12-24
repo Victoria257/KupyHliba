@@ -21,6 +21,7 @@ import {
 import { ResilientImage } from './ResilientImage';
 import { PhotoLightboxModal } from './PhotoLightboxModal';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
+import { useSwipeToDismiss } from '../hooks/useSwipeToDismiss';
 
 interface ItemInfoModalProps {
   item: ShoppingItem | null;
@@ -46,6 +47,10 @@ export const ItemInfoModal: React.FC<ItemInfoModalProps> = ({
   } | null>(null);
 
   useBodyScrollLock(Boolean(item));
+  const sheetRef = useSwipeToDismiss({
+    enabled: Boolean(item) && !zoomedPhoto,
+    onClose,
+  });
 
   if (!item) return null;
 
@@ -70,6 +75,7 @@ export const ItemInfoModal: React.FC<ItemInfoModalProps> = ({
       onClick={onClose}
     >
       <div
+        ref={sheetRef}
         className="w-full max-w-lg bg-white dark:bg-stone-900 rounded-t-3xl sm:rounded-3xl border border-stone-200 dark:border-stone-800 max-h-[90vh] flex flex-col overflow-hidden shadow-2xl overscroll-contain"
         onClick={(e) => e.stopPropagation()}
       >

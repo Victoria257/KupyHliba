@@ -18,6 +18,7 @@ import {
   findMatchingCatalogProducts,
 } from '../types';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
+import { useSwipeToDismiss } from '../hooks/useSwipeToDismiss';
 import { Capacitor } from '@capacitor/core';
 import { WidgetBridge } from '../nativeBridge';
 
@@ -44,6 +45,10 @@ export const ShareModal: React.FC<ShareModalProps> = ({
   const [copied, setCopied] = useState(false);
 
   useBodyScrollLock(isOpen);
+  const sheetRef = useSwipeToDismiss({
+    enabled: isOpen,
+    onClose,
+  });
 
   useEffect(() => {
     if (isOpen) {
@@ -194,6 +199,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({
       onClick={onClose}
     >
       <div
+        ref={sheetRef}
         className="w-full max-w-lg bg-white dark:bg-stone-900 rounded-t-3xl sm:rounded-3xl border border-stone-200 dark:border-stone-800 max-h-[92vh] flex flex-col overflow-hidden shadow-2xl overscroll-contain"
         onClick={(e) => e.stopPropagation()}
       >

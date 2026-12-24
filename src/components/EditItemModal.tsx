@@ -1,18 +1,18 @@
 import React, { useState, useEffect } from 'react';
-import { X, Upload, Trash2, Check } from 'lucide-react';
+import { X, Upload, Trash2 } from 'lucide-react';
 import {
   ShoppingItem,
   CategoryKey,
   CategoryMeta,
   PriceMode,
   CATEGORIES,
-  PRESET_PHOTOS,
   compressImageFile,
   getCategoryDotClass,
 } from '../types';
 import { ResilientImage } from './ResilientImage';
 import { RoundedSelectField } from './RoundedSelectField';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
+import { useSwipeToDismiss } from '../hooks/useSwipeToDismiss';
 
 interface EditItemModalProps {
   item: ShoppingItem | null;
@@ -55,6 +55,10 @@ export const EditItemModal: React.FC<EditItemModalProps> = ({
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
 
   useBodyScrollLock(Boolean(item));
+  const sheetRef = useSwipeToDismiss({
+    enabled: Boolean(item),
+    onClose,
+  });
 
   useEffect(() => {
     if (item) {
@@ -117,6 +121,7 @@ export const EditItemModal: React.FC<EditItemModalProps> = ({
       onClick={onClose}
     >
       <div
+        ref={sheetRef}
         className="w-full max-w-lg bg-white dark:bg-stone-900 rounded-t-3xl sm:rounded-3xl border border-stone-200 dark:border-stone-800 max-h-[92vh] flex flex-col overflow-hidden shadow-2xl overscroll-contain"
         onClick={(e) => e.stopPropagation()}
       >
@@ -332,38 +337,6 @@ export const EditItemModal: React.FC<EditItemModalProps> = ({
                   className="hidden"
                 />
               </label>
-            </div>
-
-            <div>
-              <p className="text-[11px] text-stone-500 dark:text-stone-400 mb-2">
-                Або оберіть швидке фото зі зразків:
-              </p>
-              <div className="grid grid-cols-5 gap-2">
-                {PRESET_PHOTOS.map((preset) => (
-                  <button
-                    key={preset.url}
-                    type="button"
-                    onClick={() => setPhotoUrl(preset.url)}
-                    className={`relative rounded-lg overflow-hidden border-2 transition-all h-14 ${
-                      photoUrl === preset.url
-                        ? 'border-amber-600 ring-2 ring-amber-500/40'
-                        : 'border-transparent opacity-80 hover:opacity-100'
-                    }`}
-                    title={preset.label}
-                  >
-                    <ResilientImage
-                      src={preset.url}
-                      alt={preset.label}
-                      className="w-full h-full object-cover"
-                    />
-                    {photoUrl === preset.url && (
-                      <div className="absolute inset-0 bg-amber-600/30 flex items-center justify-center">
-                        <Check className="w-4 h-4 text-white drop-shadow" />
-                      </div>
-                    )}
-                  </button>
-                ))}
-              </div>
             </div>
           </div>
 

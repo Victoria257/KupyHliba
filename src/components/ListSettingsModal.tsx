@@ -17,6 +17,7 @@ import {
   FAMILY_ROLE_PRESETS,
 } from '../types';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
+import { useSwipeToDismiss } from '../hooks/useSwipeToDismiss';
 
 interface ListSettingsModalProps {
   isOpen: boolean;
@@ -57,6 +58,10 @@ export const ListSettingsModal: React.FC<ListSettingsModalProps> = ({
   const titleInputRef = useRef<HTMLInputElement | null>(null);
 
   useBodyScrollLock(isOpen);
+  const sheetRef = useSwipeToDismiss({
+    enabled: isOpen && !confirmDeleteOpen,
+    onClose,
+  });
 
   const isOwner =
     !editingList || !currentUserId || editingList.ownerId === currentUserId;
@@ -197,6 +202,7 @@ export const ListSettingsModal: React.FC<ListSettingsModalProps> = ({
       onClick={onClose}
     >
       <div
+        ref={sheetRef}
         className="w-full max-w-md bg-white dark:bg-stone-900 rounded-t-3xl sm:rounded-3xl border border-stone-200 dark:border-stone-800 max-h-[90vh] flex flex-col overflow-hidden shadow-2xl overscroll-contain"
         onClick={(e) => e.stopPropagation()}
       >

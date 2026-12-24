@@ -22,6 +22,7 @@ import {
 import { ResilientImage } from './ResilientImage';
 import { PhotoLightboxModal } from './PhotoLightboxModal';
 import { useBodyScrollLock } from '../hooks/useBodyScrollLock';
+import { useSwipeToDismiss } from '../hooks/useSwipeToDismiss';
 
 interface CatalogSectionProps {
   listType: 'whitelist' | 'blacklist';
@@ -93,6 +94,10 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
   } | null>(null);
 
   useBodyScrollLock(Boolean(editingItem));
+  const editSheetRef = useSwipeToDismiss({
+    enabled: Boolean(editingItem) && !zoomedPhoto,
+    onClose: () => setEditingItem(null),
+  });
 
   const openEditModal = (item: CatalogProduct) => {
     setEditingItem(item);
@@ -580,6 +585,7 @@ export const CatalogSection: React.FC<CatalogSectionProps> = ({
           onClick={() => setEditingItem(null)}
         >
           <div
+            ref={editSheetRef}
             className="w-full max-w-lg bg-white dark:bg-stone-900 rounded-t-3xl sm:rounded-3xl border border-stone-200 dark:border-stone-800 max-h-[92vh] flex flex-col overflow-hidden shadow-2xl overscroll-contain"
             onClick={(e) => e.stopPropagation()}
           >

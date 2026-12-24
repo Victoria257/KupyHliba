@@ -54772,10 +54772,144 @@ var PhotoLightboxModal = ({ src, alt, subtitle, onClose }) => {
 		})]
 	}), document.body);
 };
+// src/hooks/useSwipeToDismiss.ts
+function getScrollableAncestor(target, boundary) {
+	let node = target instanceof HTMLElement ? target : null;
+	while (node && node !== boundary) {
+		if (node.scrollHeight > node.clientHeight + 2) {
+			const overflowY = window.getComputedStyle(node).overflowY;
+			if (overflowY === "auto" || overflowY === "scroll") return node;
+		}
+		node = node.parentElement;
+	}
+	return null;
+}
+function useSwipeToDismiss({ enabled, onClose }) {
+	const sheetRef = (0, import_react.useRef)(null);
+	const onCloseRef = (0, import_react.useRef)(onClose);
+	onCloseRef.current = onClose;
+	(0, import_react.useEffect)(() => {
+		const el = sheetRef.current;
+		if (!enabled || !el) return;
+		el.style.transform = "";
+		el.style.transition = "";
+		let tracking = false;
+		let dragging = false;
+		let cancelled = false;
+		let startX = 0;
+		let startY = 0;
+		let startTime = 0;
+		let currentDy = 0;
+		let scrollableAncestor = null;
+		let closeTimer = null;
+		let resetTimer = null;
+		let closing = false;
+		const clearTimers = () => {
+			if (closeTimer !== null) {
+				window.clearTimeout(closeTimer);
+				closeTimer = null;
+			}
+			if (resetTimer !== null) {
+				window.clearTimeout(resetTimer);
+				resetTimer = null;
+			}
+		};
+		const handleTouchStart = (e) => {
+			if (closing || e.touches.length !== 1) return;
+			clearTimers();
+			const touch = e.touches[0];
+			scrollableAncestor = getScrollableAncestor(e.target, el);
+			if (scrollableAncestor && scrollableAncestor.scrollTop > 2) {
+				tracking = false;
+				return;
+			}
+			tracking = true;
+			dragging = false;
+			cancelled = false;
+			startX = touch.clientX;
+			startY = touch.clientY;
+			startTime = Date.now();
+			currentDy = 0;
+		};
+		const handleTouchMove = (e) => {
+			if (!tracking || cancelled || closing || e.touches.length !== 1) return;
+			const touch = e.touches[0];
+			const dx = touch.clientX - startX;
+			const dy = touch.clientY - startY;
+			if (!dragging) {
+				if (Math.abs(dx) > 10 && Math.abs(dx) > Math.abs(dy)) {
+					cancelled = true;
+					tracking = false;
+					return;
+				}
+				if (dy < -6) {
+					cancelled = true;
+					tracking = false;
+					return;
+				}
+				if (scrollableAncestor && scrollableAncestor.scrollTop > 2) {
+					cancelled = true;
+					tracking = false;
+					return;
+				}
+				if (dy > 8 && dy > Math.abs(dx) * 1.15) dragging = true;
+				else return;
+			}
+			if (e.cancelable) e.preventDefault();
+			currentDy = Math.max(0, dy);
+			el.style.transition = "none";
+			el.style.transform = `translateY(${currentDy}px)`;
+		};
+		const finishDrag = () => {
+			if (!tracking) return;
+			tracking = false;
+			if (!dragging) return;
+			dragging = false;
+			const elapsed = Math.max(1, Date.now() - startTime);
+			const velocity = currentDy / elapsed;
+			if (currentDy > 85 || currentDy > 35 && velocity > .45) {
+				closing = true;
+				if (document.activeElement instanceof HTMLElement && el.contains(document.activeElement)) document.activeElement.blur();
+				el.style.transition = "transform 180ms ease-out";
+				el.style.transform = "translateY(100%)";
+				closeTimer = window.setTimeout(() => {
+					onCloseRef.current();
+				}, 165);
+			} else {
+				el.style.transition = "transform 220ms cubic-bezier(0.22, 1, 0.36, 1)";
+				el.style.transform = "translateY(0px)";
+				resetTimer = window.setTimeout(() => {
+					if (sheetRef.current) {
+						sheetRef.current.style.transition = "";
+						sheetRef.current.style.transform = "";
+					}
+				}, 220);
+			}
+		};
+		el.addEventListener("touchstart", handleTouchStart, { passive: true });
+		el.addEventListener("touchmove", handleTouchMove, { passive: false });
+		el.addEventListener("touchend", finishDrag, { passive: true });
+		el.addEventListener("touchcancel", finishDrag, { passive: true });
+		return () => {
+			clearTimers();
+			el.removeEventListener("touchstart", handleTouchStart);
+			el.removeEventListener("touchmove", handleTouchMove);
+			el.removeEventListener("touchend", finishDrag);
+			el.removeEventListener("touchcancel", finishDrag);
+			el.style.transition = "";
+			el.style.transform = "";
+		};
+	}, [enabled]);
+	return sheetRef;
+}
 // src/components/ItemInfoModal.tsx
 var ItemInfoModal = ({ item, listTitle, catalog, categories = CATEGORIES, onClose, onEditItem }) => {
 	const [zoomedPhoto, setZoomedPhoto] = (0, import_react.useState)(null);
 	useBodyScrollLock(Boolean(item));
+	const sheetRef = useSwipeToDismiss({
+		enabled: Boolean(item) && !zoomedPhoto,
+		onClose
+	});
 	if (!item) return null;
 	const { whitelistMatches, blacklistMatches } = hasItemAdditionalInfo(item, catalog);
 	const priceLabel = formatPriceItem(item.priceMode, item.priceExact, item.priceMin, item.priceMax);
@@ -54784,6 +54918,7 @@ var ItemInfoModal = ({ item, listTitle, catalog, categories = CATEGORIES, onClos
 		className: "fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 overscroll-contain",
 		onClick: onClose,
 		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+			ref: sheetRef,
 			className: "w-full max-w-lg bg-white dark:bg-stone-900 rounded-t-3xl sm:rounded-3xl border border-stone-200 dark:border-stone-800 max-h-[90vh] flex flex-col overflow-hidden shadow-2xl overscroll-contain",
 			onClick: (e) => e.stopPropagation(),
 			children: [
@@ -55078,6 +55213,10 @@ var EditItemModal = ({ item, categories = CATEGORIES, onClose, onSave, onDelete 
 	const [saving, setSaving] = (0, import_react.useState)(false);
 	const [uploadingPhoto, setUploadingPhoto] = (0, import_react.useState)(false);
 	useBodyScrollLock(Boolean(item));
+	const sheetRef = useSwipeToDismiss({
+		enabled: Boolean(item),
+		onClose
+	});
 	(0, import_react.useEffect)(() => {
 		if (item) {
 			setName(item.name);
@@ -55130,6 +55269,7 @@ var EditItemModal = ({ item, categories = CATEGORIES, onClose, onSave, onDelete 
 		className: "fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 overscroll-contain",
 		onClick: onClose,
 		children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+			ref: sheetRef,
 			className: "w-full max-w-lg bg-white dark:bg-stone-900 rounded-t-3xl sm:rounded-3xl border border-stone-200 dark:border-stone-800 max-h-[92vh] flex flex-col overflow-hidden shadow-2xl overscroll-contain",
 			onClick: (e) => e.stopPropagation(),
 			children: [
@@ -55311,27 +55451,7 @@ var EditItemModal = ({ item, categories = CATEGORIES, onClose, onSave, onDelete 
 											})
 										]
 									})
-								}),
-								/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", { children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)("p", {
-									className: "text-[11px] text-stone-500 dark:text-stone-400 mb-2",
-									children: "Або оберіть швидке фото зі зразків:"
-								}), /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-									className: "grid grid-cols-5 gap-2",
-									children: PRESET_PHOTOS.map((preset) => /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("button", {
-										type: "button",
-										onClick: () => setPhotoUrl(preset.url),
-										className: `relative rounded-lg overflow-hidden border-2 transition-all h-14 ${photoUrl === preset.url ? "border-amber-600 ring-2 ring-amber-500/40" : "border-transparent opacity-80 hover:opacity-100"}`,
-										title: preset.label,
-										children: [/* @__PURE__ */ (0, import_jsx_runtime.jsx)(ResilientImage, {
-											src: preset.url,
-											alt: preset.label,
-											className: "w-full h-full object-cover"
-										}), photoUrl === preset.url && /* @__PURE__ */ (0, import_jsx_runtime.jsx)("div", {
-											className: "absolute inset-0 bg-amber-600/30 flex items-center justify-center",
-											children: /* @__PURE__ */ (0, import_jsx_runtime.jsx)(Check, { className: "w-4 h-4 text-white drop-shadow" })
-										})]
-									}, preset.url))
-								})] })
+								})
 							]
 						}),
 						/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
@@ -55372,6 +55492,10 @@ var ShareModal = ({ isOpen, listTitle, items, catalog, categories = CATEGORIES, 
 	const [includeHints, setIncludeHints] = (0, import_react.useState)(true);
 	const [copied, setCopied] = (0, import_react.useState)(false);
 	useBodyScrollLock(isOpen);
+	const sheetRef = useSwipeToDismiss({
+		enabled: isOpen,
+		onClose
+	});
 	(0, import_react.useEffect)(() => {
 		if (isOpen) {
 			const unbought = items.filter((i) => !i.completed).map((i) => i.id);
@@ -55468,6 +55592,7 @@ var ShareModal = ({ isOpen, listTitle, items, catalog, categories = CATEGORIES, 
 		className: "fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 overscroll-contain",
 		onClick: onClose,
 		children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+			ref: sheetRef,
 			className: "w-full max-w-lg bg-white dark:bg-stone-900 rounded-t-3xl sm:rounded-3xl border border-stone-200 dark:border-stone-800 max-h-[92vh] flex flex-col overflow-hidden shadow-2xl overscroll-contain",
 			onClick: (e) => e.stopPropagation(),
 			children: [
@@ -55632,6 +55757,10 @@ var ListSettingsModal = ({ isOpen, editingList, familyContacts, currentUserId, o
 	const [copiedCode, setCopiedCode] = (0, import_react.useState)(false);
 	const titleInputRef = (0, import_react.useRef)(null);
 	useBodyScrollLock(isOpen);
+	const sheetRef = useSwipeToDismiss({
+		enabled: isOpen && !confirmDeleteOpen,
+		onClose
+	});
 	const isOwner = !editingList || !currentUserId || editingList.ownerId === currentUserId;
 	(0, import_react.useEffect)(() => {
 		if (!isOpen || !isOwner) return;
@@ -55743,6 +55872,7 @@ var ListSettingsModal = ({ isOpen, editingList, familyContacts, currentUserId, o
 		className: "fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 overscroll-contain",
 		onClick: onClose,
 		children: [/* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+			ref: sheetRef,
 			className: "w-full max-w-md bg-white dark:bg-stone-900 rounded-t-3xl sm:rounded-3xl border border-stone-200 dark:border-stone-800 max-h-[90vh] flex flex-col overflow-hidden shadow-2xl overscroll-contain",
 			onClick: (e) => e.stopPropagation(),
 			children: [
@@ -56067,6 +56197,10 @@ var CatalogSection = ({ listType, catalog, categories = CATEGORIES, currentUserI
 	const [editSaving, setEditSaving] = (0, import_react.useState)(false);
 	const [zoomedPhoto, setZoomedPhoto] = (0, import_react.useState)(null);
 	useBodyScrollLock(Boolean(editingItem));
+	const editSheetRef = useSwipeToDismiss({
+		enabled: Boolean(editingItem) && !zoomedPhoto,
+		onClose: () => setEditingItem(null)
+	});
 	const openEditModal = (item) => {
 		setEditingItem(item);
 		setEditKeyword(item.productKeyword);
@@ -56423,6 +56557,7 @@ var CatalogSection = ({ listType, catalog, categories = CATEGORIES, currentUserI
 				className: "fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 overscroll-contain",
 				onClick: () => setEditingItem(null),
 				children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					ref: editSheetRef,
 					className: "w-full max-w-lg bg-white dark:bg-stone-900 rounded-t-3xl sm:rounded-3xl border border-stone-200 dark:border-stone-800 max-h-[92vh] flex flex-col overflow-hidden shadow-2xl overscroll-contain",
 					onClick: (e) => e.stopPropagation(),
 					children: [
@@ -58071,6 +58206,14 @@ function App() {
 	const [justAddedToast, setJustAddedToast] = (0, import_react.useState)(null);
 	const quickNameInputRef = (0, import_react.useRef)(null);
 	const addModalOpenedAtRef = (0, import_react.useRef)(0);
+	const addProductSheetRef = useSwipeToDismiss({
+		enabled: addProductOpen,
+		onClose: () => setAddProductOpen(false)
+	});
+	const authModalSheetRef = useSwipeToDismiss({
+		enabled: authModalOpen,
+		onClose: () => setAuthModalOpen(false)
+	});
 	(0, import_react.useEffect)(() => {
 		if (!addProductOpen) return;
 		addModalOpenedAtRef.current = Date.now();
@@ -60535,6 +60678,7 @@ function App() {
 				className: "fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overscroll-contain",
 				onClick: () => setAuthModalOpen(false),
 				children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					ref: authModalSheetRef,
 					className: "w-full max-w-md bg-white dark:bg-stone-900 rounded-t-3xl sm:rounded-3xl border border-stone-200 dark:border-stone-800 p-6 space-y-5 shadow-2xl overscroll-contain",
 					onClick: (e) => e.stopPropagation(),
 					children: [
@@ -60791,6 +60935,7 @@ function App() {
 				className: "fixed inset-0 z-50 bg-black/60 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4 overscroll-contain",
 				onClick: () => setAddProductOpen(false),
 				children: /* @__PURE__ */ (0, import_jsx_runtime.jsxs)("div", {
+					ref: addProductSheetRef,
 					className: "w-full max-w-lg bg-white dark:bg-stone-900 rounded-t-3xl sm:rounded-3xl border border-stone-200 dark:border-stone-800 p-4 sm:p-6 space-y-4 shadow-2xl overflow-hidden overscroll-contain",
 					onClick: (e) => e.stopPropagation(),
 					children: [
