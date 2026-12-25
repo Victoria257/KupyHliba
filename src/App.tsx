@@ -24,6 +24,7 @@ import {
   getDoc,
   getDocsFromServer,
   enableNetwork,
+  waitForPendingWrites,
   serverTimestamp,
 } from 'firebase/firestore';
 import {
@@ -56,7 +57,9 @@ import {
   googleProvider,
   OperationType,
   handleFirestoreError,
+  bounceFirestoreNetwork,
 } from './firebase';
+import { fetchCloudViaRest } from './firestoreRest';
 import {
   ShoppingList,
   ShoppingItem,
@@ -1343,80 +1346,199 @@ export default function App() {
     [showSyncToast]
   );
 
+  const syncInFlightRef = useRef<Promise<void> | null>(null);
+  const writeFlushInFlightRef = useRef<Promise<void> | null>(null);
+
+  const flushPendingWritesWithRecovery = useCallback(async () => {
+    if (!authReady || !uid) return;
+    if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+    if (writeFlushInFlightRef.current) return writeFlushInFlightRef.current;
+
+    const task = (async () => {
+      let timerId: number | null = null;
+      try {
+        const result = await Promise.race([
+          waitForPendingWrites(db).then(() => 'flushed' as const),
+          new Promise<'timeout'>((resolve) => {
+            timerId = window.setTimeout(() => resolve('timeout'), 4000);
+          }),
+        ]);
+        if (result === 'timeout') {
+          await bounceFirestoreNetwork();
+          await Promise.race([
+            waitForPendingWrites(db).catch(() => {}),
+            new Promise<void>((resolve) => window.setTimeout(resolve, 4000)),
+          ]);
+        }
+      } catch {
+        // ignore transient offline/network errors
+      } finally {
+        if (timerId !== null) window.clearTimeout(timerId);
+      }
+    })().finally(() => {
+      if (writeFlushInFlightRef.current === task) {
+        writeFlushInFlightRef.current = null;
+      }
+    });
+
+    writeFlushInFlightRef.current = task;
+    return task;
+  }, [authReady, uid]);
+
   // Force-sync from Firestore server on foreground resume, reconnect, or manual tap (handles VPN/Doze WebChannel stalls)
   const syncCloudFromServer = useCallback(
     async (manual = false, forceBackground = false) => {
       if (!authReady || !uid) return;
       const now = Date.now();
-      if (
-        !manual &&
-        !forceBackground &&
-        now - lastServerSyncAtRef.current < 3500
-      ) {
+      const minIntervalMs = forceBackground ? 1200 : 3500;
+      if (!manual && now - lastServerSyncAtRef.current < minIntervalMs) {
         return;
       }
-      lastServerSyncAtRef.current = now;
+      if (syncInFlightRef.current) {
+        if (manual) setSyncingNow(true);
+        try {
+          await syncInFlightRef.current;
+        } finally {
+          if (manual) setSyncingNow(false);
+        }
+        return;
+      }
 
       if (manual) {
         setSyncingNow(true);
       }
 
-      try {
-        await enableNetwork(db).catch(() => {});
-
-        const listsSnap = await getDocsFromServer(
-          query(
-            collection(db, 'lists'),
-            where('memberIds', 'array-contains', uid),
-            limit(50)
-          )
-        );
-        const freshLists: ShoppingList[] = listsSnap.docs.map((d) => {
-          const data = d.data();
-          return {
-            id: d.id,
-            title: data.title,
-            color: data.color,
-            ownerId: data.ownerId,
-            ownerName: data.ownerName,
-            isSharedWithFamily: data.isSharedWithFamily,
-            familyTags: data.familyTags || [],
-            memberIds: data.memberIds || [uid],
-          };
+      const withTimeout = <T,>(promise: Promise<T>, ms: number, label: string) =>
+        new Promise<T>((resolve, reject) => {
+          const timer = window.setTimeout(
+            () => reject(new Error(`${label} timeout`)),
+            ms
+          );
+          promise.then(
+            (val) => {
+              window.clearTimeout(timer);
+              resolve(val);
+            },
+            (err) => {
+              window.clearTimeout(timer);
+              reject(err);
+            }
+          );
         });
-        setCloudLists(freshLists);
-        setCloudListsLoaded(true);
 
-        const subResults = await Promise.all(
-          freshLists.slice(0, 50).map(async (list) => ({
-            listId: list.id,
-            snap: await getDocsFromServer(
-              query(collection(db, 'lists', list.id, 'items'), limit(500))
+      const runSync = async () => {
+        try {
+          await enableNetwork(db).catch(() => {});
+
+          const listsSnap = await withTimeout(
+            getDocsFromServer(
+              query(
+                collection(db, 'lists'),
+                where('memberIds', 'array-contains', uid),
+                limit(50)
+              )
             ),
-          }))
-        );
-        const [legacySnap, catalogSnap] = await Promise.all([
-          getDocsFromServer(
-            query(
-              collection(db, 'items'),
-              where('memberIds', 'array-contains', uid),
-              limit(200)
-            )
-          ),
-          getDocsFromServer(
-            query(
-              collection(db, 'catalog'),
-              where('memberIds', 'array-contains', uid),
-              limit(200)
-            )
-          ),
-        ]);
+            6000,
+            'lists'
+          );
+          const freshLists: ShoppingList[] = listsSnap.docs.map((d) => {
+            const data = d.data();
+            return {
+              id: d.id,
+              title: data.title,
+              color: data.color,
+              ownerId: data.ownerId,
+              ownerName: data.ownerName,
+              isSharedWithFamily: data.isSharedWithFamily,
+              familyTags: data.familyTags || [],
+              memberIds: data.memberIds || [uid],
+            };
+          });
+          setCloudLists(freshLists);
+          setCloudListsLoaded(true);
 
-        const nextSubMap: Record<string, ShoppingItem[]> = {};
-        const nextLoadedSub: Record<string, boolean> = {};
-        for (const { listId, snap } of subResults) {
-          nextLoadedSub[listId] = true;
-          const mappedSub = snap.docs.map((d) => {
+          const subSettled = await Promise.allSettled(
+            freshLists.slice(0, 50).map(async (list) => ({
+              listId: list.id,
+              snap: await withTimeout(
+                getDocsFromServer(
+                  query(collection(db, 'lists', list.id, 'items'), limit(500))
+                ),
+                6000,
+                `lists/${list.id}/items`
+              ),
+            }))
+          );
+          const [legacySettled, catalogSettled] = await Promise.allSettled([
+            withTimeout(
+              getDocsFromServer(
+                query(
+                  collection(db, 'items'),
+                  where('memberIds', 'array-contains', uid),
+                  limit(200)
+                )
+              ),
+              6000,
+              'items'
+            ),
+            withTimeout(
+              getDocsFromServer(
+                query(
+                  collection(db, 'catalog'),
+                  where('memberIds', 'array-contains', uid),
+                  limit(200)
+                )
+              ),
+              6000,
+              'catalog'
+            ),
+          ]);
+
+          const hasRejectedSub = subSettled.some((r) => r.status === 'rejected');
+          if (
+            hasRejectedSub ||
+            legacySettled.status === 'rejected' ||
+            catalogSettled.status === 'rejected'
+          ) {
+            throw new Error('Partial Firestore SDK sync stall');
+          }
+
+          const nextSubMap: Record<string, ShoppingItem[]> = {};
+          const nextLoadedSub: Record<string, boolean> = {};
+          for (const settled of subSettled) {
+            if (settled.status !== 'fulfilled') continue;
+            const { listId, snap } = settled.value;
+            nextLoadedSub[listId] = true;
+            const mappedSub = snap.docs.map((d) => {
+              const data = d.data({ serverTimestamps: 'estimate' });
+              const updatedAt =
+                extractUpdatedAtMs(data.updatedAt) ||
+                extractUpdatedAtMs(data.createdAt) ||
+                0;
+              return {
+                id: d.id,
+                listId: data.listId || listId,
+                ownerId: data.ownerId,
+                memberIds: data.memberIds || [uid],
+                name: data.name,
+                quantity: data.quantity || '',
+                category: data.category || 'food',
+                completed: Boolean(data.completed),
+                comment: data.comment || '',
+                photoUrl: data.photoUrl || '',
+                priceMode: data.priceMode || 'none',
+                priceExact: Number(data.priceExact) || 0,
+                priceMin: Number(data.priceMin) || 0,
+                priceMax: Number(data.priceMax) || 0,
+                updatedAt,
+              };
+            });
+            nextSubMap[listId] = applyWidgetToggleGuards(mappedSub);
+          }
+          setSubItemsByList((prev) => ({ ...prev, ...nextSubMap }));
+          setLoadedSubListIds((prev) => ({ ...prev, ...nextLoadedSub }));
+
+          const mappedLegacy = legacySettled.value.docs.map((d) => {
             const data = d.data({ serverTimestamps: 'estimate' });
             const updatedAt =
               extractUpdatedAtMs(data.updatedAt) ||
@@ -1424,7 +1546,7 @@ export default function App() {
               0;
             return {
               id: d.id,
-              listId: data.listId || listId,
+              listId: data.listId,
               ownerId: data.ownerId,
               memberIds: data.memberIds || [uid],
               name: data.name,
@@ -1440,80 +1562,102 @@ export default function App() {
               updatedAt,
             };
           });
-          nextSubMap[listId] = applyWidgetToggleGuards(mappedSub);
-        }
-        setSubItemsByList((prev) => ({ ...prev, ...nextSubMap }));
-        setLoadedSubListIds((prev) => ({ ...prev, ...nextLoadedSub }));
+          setLegacyItems(applyWidgetToggleGuards(mappedLegacy));
+          setLegacyItemsLoaded(true);
 
-        const mappedLegacy = legacySnap.docs.map((d) => {
-          const data = d.data({ serverTimestamps: 'estimate' });
-          const updatedAt =
-            extractUpdatedAtMs(data.updatedAt) ||
-            extractUpdatedAtMs(data.createdAt) ||
-            0;
-          return {
-            id: d.id,
-            listId: data.listId,
-            ownerId: data.ownerId,
-            memberIds: data.memberIds || [uid],
-            name: data.name,
-            quantity: data.quantity || '',
-            category: data.category || 'food',
-            completed: Boolean(data.completed),
-            comment: data.comment || '',
-            photoUrl: data.photoUrl || '',
-            priceMode: data.priceMode || 'none',
-            priceExact: Number(data.priceExact) || 0,
-            priceMin: Number(data.priceMin) || 0,
-            priceMax: Number(data.priceMax) || 0,
-            updatedAt,
-          };
-        });
-        setLegacyItems(applyWidgetToggleGuards(mappedLegacy));
-        setLegacyItemsLoaded(true);
+          setCloudCatalog(
+            catalogSettled.value.docs.map((d) => {
+              const data = d.data();
+              return {
+                id: d.id,
+                ownerId: data.ownerId,
+                memberIds: data.memberIds || [uid],
+                listType: data.listType,
+                productKeyword: data.productKeyword,
+                brandTitle: data.brandTitle,
+                category: data.category || 'food',
+                note: data.note || '',
+                photoUrl: data.photoUrl || '',
+                priceText: data.priceText || '',
+              };
+            })
+          );
+          setCloudCatalogLoaded(true);
+          const doneAt = Date.now();
+          lastServerSyncAtRef.current = doneAt;
+          setLastSyncedAt(doneAt);
 
-        setCloudCatalog(
-          catalogSnap.docs.map((d) => {
-            const data = d.data();
-            return {
-              id: d.id,
-              ownerId: data.ownerId,
-              memberIds: data.memberIds || [uid],
-              listType: data.listType,
-              productKeyword: data.productKeyword,
-              brandTitle: data.brandTitle,
-              category: data.category || 'food',
-              note: data.note || '',
-              photoUrl: data.photoUrl || '',
-              priceText: data.priceText || '',
-            };
-          })
-        );
-        setCloudCatalogLoaded(true);
-        setLastSyncedAt(Date.now());
-
-        if (manual) {
-          showSyncToast(true, 'Список оновлено з хмари');
-        }
-      } catch (err) {
-        if (manual) {
-          const errObj = err as { code?: string; message?: string };
-          const msg = (errObj?.message || '').toLowerCase();
+          if (manual) {
+            showSyncToast(true, 'Список оновлено з хмари');
+          }
+        } catch (sdkErr) {
+          // Kick stalled Firestore WebChannel / long-polling transport and pull directly over REST
+          const currentUser = auth.currentUser;
           if (
-            errObj?.code === 'unavailable' ||
-            msg.includes('offline') ||
-            msg.includes('network')
+            currentUser &&
+            (typeof navigator === 'undefined' || navigator.onLine !== false)
           ) {
-            showSyncToast(false, 'Немає інтернету — працюємо офлайн');
-          } else {
-            showSyncToast(false, 'Не вдалося оновити зараз. Спробуйте пізніше.');
+            void bounceFirestoreNetwork();
+            try {
+              const restData = await fetchCloudViaRest(
+                currentUser,
+                applyWidgetToggleGuards
+              );
+              setCloudLists(restData.lists);
+              setCloudListsLoaded(true);
+              setSubItemsByList((prev) => ({
+                ...prev,
+                ...restData.subItemsByList,
+              }));
+              setLoadedSubListIds((prev) => ({
+                ...prev,
+                ...restData.loadedSubListIds,
+              }));
+              setLegacyItems(restData.legacyItems);
+              setLegacyItemsLoaded(true);
+              setCloudCatalog(restData.catalog);
+              setCloudCatalogLoaded(true);
+              const doneAt = Date.now();
+              lastServerSyncAtRef.current = doneAt;
+              setLastSyncedAt(doneAt);
+
+              if (manual) {
+                showSyncToast(true, 'Список оновлено з хмари');
+              }
+              return;
+            } catch {
+              // Fall through to offline / error toast handling
+            }
+          }
+
+          if (manual) {
+            const errObj = sdkErr as { code?: string; message?: string };
+            const msg = (errObj?.message || '').toLowerCase();
+            if (
+              errObj?.code === 'unavailable' ||
+              msg.includes('offline') ||
+              msg.includes('network') ||
+              msg.includes('timeout')
+            ) {
+              showSyncToast(false, 'Немає інтернету — працюємо офлайн');
+            } else {
+              showSyncToast(false, 'Не вдалося оновити зараз. Спробуйте пізніше.');
+            }
+          }
+        } finally {
+          if (manual) {
+            setSyncingNow(false);
           }
         }
-      } finally {
-        if (manual) {
-          setSyncingNow(false);
+      };
+
+      const promise = runSync().finally(() => {
+        if (syncInFlightRef.current === promise) {
+          syncInFlightRef.current = null;
         }
-      }
+      });
+      syncInFlightRef.current = promise;
+      return promise;
     },
     [authReady, uid, showSyncToast, applyWidgetToggleGuards]
   );
@@ -2124,7 +2268,8 @@ export default function App() {
         }
 
         if (alsoRefreshCloud) {
-          void syncCloudFromServer(false, false);
+          void flushPendingWritesWithRecovery();
+          void syncCloudFromServer(false, true);
         }
       };
 
@@ -2136,7 +2281,7 @@ export default function App() {
       reconcileInFlightRef.current = promise;
       return promise;
     },
-    [syncCloudFromServer, reportBackgroundWriteError]
+    [syncCloudFromServer, reportBackgroundWriteError, flushPendingWritesWithRecovery]
   );
 
   useEffect(() => {
@@ -2151,21 +2296,29 @@ export default function App() {
         void reconcileFromWidget(Boolean(uid));
       }
     };
+    const handleForceResumeSync = () => {
+      void reconcileFromWidget(Boolean(uid));
+    };
     const handleOnline = () => {
+      void flushPendingWritesWithRecovery();
       void reconcileFromWidget(Boolean(uid));
     };
 
     document.addEventListener('visibilitychange', handleForegroundSync);
-    document.addEventListener('resume', handleForegroundSync);
+    document.addEventListener('resume', handleForceResumeSync);
+    window.addEventListener('kupykhlibaResume', handleForceResumeSync);
+    window.addEventListener('pageshow', handleForceResumeSync);
     window.addEventListener('focus', handleForegroundSync);
     window.addEventListener('online', handleOnline);
     return () => {
       document.removeEventListener('visibilitychange', handleForegroundSync);
-      document.removeEventListener('resume', handleForegroundSync);
+      document.removeEventListener('resume', handleForceResumeSync);
+      window.removeEventListener('kupykhlibaResume', handleForceResumeSync);
+      window.removeEventListener('pageshow', handleForceResumeSync);
       window.removeEventListener('focus', handleForegroundSync);
       window.removeEventListener('online', handleOnline);
     };
-  }, [authReady, uid, reconcileFromWidget]);
+  }, [authReady, uid, reconcileFromWidget, flushPendingWritesWithRecovery]);
 
   // Handlers
   const handleSignIn = async () => {
@@ -2412,6 +2565,7 @@ export default function App() {
         );
       }
     })();
+    void flushPendingWritesWithRecovery();
   };
 
   const handleToggleItemCompleted = async (item: ShoppingItem) => {
@@ -2469,7 +2623,7 @@ export default function App() {
             updatedAt: serverTimestamp(),
           });
         } catch (err) {
-          handleFirestoreError(
+          reportBackgroundWriteError(
             err,
             OperationType.UPDATE,
             `lists/${item.listId}/items/${item.id}`
@@ -2483,10 +2637,15 @@ export default function App() {
             updatedAt: serverTimestamp(),
           });
         } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `items/${item.id}`);
+          reportBackgroundWriteError(
+            err,
+            OperationType.UPDATE,
+            `items/${item.id}`
+          );
         }
       }
     })();
+    void flushPendingWritesWithRecovery();
   };
 
   const handleUpdateItemDetails = async (
@@ -2553,7 +2712,7 @@ export default function App() {
             updatedAt: serverTimestamp(),
           });
         } catch (err) {
-          handleFirestoreError(
+          reportBackgroundWriteError(
             err,
             OperationType.UPDATE,
             `lists/${targetListId}/items/${itemId}`
@@ -2567,10 +2726,15 @@ export default function App() {
             updatedAt: serverTimestamp(),
           });
         } catch (err) {
-          handleFirestoreError(err, OperationType.UPDATE, `items/${itemId}`);
+          reportBackgroundWriteError(
+            err,
+            OperationType.UPDATE,
+            `items/${itemId}`
+          );
         }
       }
     })();
+    void flushPendingWritesWithRecovery();
   };
 
   const handleDeleteItem = async (itemId: string) => {
@@ -2606,7 +2770,7 @@ export default function App() {
         try {
           await deleteDoc(doc(db, 'lists', targetListId, 'items', itemId));
         } catch (err) {
-          handleFirestoreError(
+          reportBackgroundWriteError(
             err,
             OperationType.DELETE,
             `lists/${targetListId}/items/${itemId}`
@@ -2617,10 +2781,15 @@ export default function App() {
         try {
           await deleteDoc(doc(db, 'items', itemId));
         } catch (err) {
-          handleFirestoreError(err, OperationType.DELETE, `items/${itemId}`);
+          reportBackgroundWriteError(
+            err,
+            OperationType.DELETE,
+            `items/${itemId}`
+          );
         }
       }
     })();
+    void flushPendingWritesWithRecovery();
   };
 
   // Three-dots menu action: Duplicate active list
@@ -2754,7 +2923,7 @@ export default function App() {
           try {
             await deleteDoc(doc(db, 'lists', item.listId, 'items', item.id));
           } catch (err) {
-            handleFirestoreError(
+            reportBackgroundWriteError(
               err,
               OperationType.DELETE,
               `lists/${item.listId}/items/${item.id}`
@@ -2765,11 +2934,16 @@ export default function App() {
           try {
             await deleteDoc(doc(db, 'items', item.id));
           } catch (err) {
-            handleFirestoreError(err, OperationType.DELETE, `items/${item.id}`);
+            reportBackgroundWriteError(
+              err,
+              OperationType.DELETE,
+              `items/${item.id}`
+            );
           }
         }
       }
     })();
+    void flushPendingWritesWithRecovery();
   };
 
   const handleSaveListSettings = async (data: {
@@ -2847,13 +3021,14 @@ export default function App() {
             updatedAt: serverTimestamp(),
           });
         } catch (err) {
-          handleFirestoreError(
+          reportBackgroundWriteError(
             err,
             OperationType.UPDATE,
             `lists/${targetId}`
           );
         }
       })();
+      void flushPendingWritesWithRecovery();
     } else {
       const newId = makeId('list');
       const ownerName = buildPublicDisplayName(user);
@@ -2893,9 +3068,14 @@ export default function App() {
             updatedAt: serverTimestamp(),
           });
         } catch (err) {
-          handleFirestoreError(err, OperationType.CREATE, `lists/${newId}`);
+          reportBackgroundWriteError(
+            err,
+            OperationType.CREATE,
+            `lists/${newId}`
+          );
         }
       })();
+      void flushPendingWritesWithRecovery();
     }
   };
 
@@ -2973,9 +3153,14 @@ export default function App() {
         }
         await deleteDoc(doc(db, 'lists', listId));
       } catch (err) {
-        handleFirestoreError(err, OperationType.DELETE, `lists/${listId}`);
+        reportBackgroundWriteError(
+          err,
+          OperationType.DELETE,
+          `lists/${listId}`
+        );
       }
     })();
+    void flushPendingWritesWithRecovery();
   };
 
   const handleAddCatalogProduct = async (data: {

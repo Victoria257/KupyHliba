@@ -48,6 +48,14 @@ public class MainActivity extends BridgeActivity {
     }
 
     @Override
+    public void onResume() {
+        super.onResume();
+        if (this.bridge != null) {
+            this.bridge.triggerWindowJSEvent("kupykhlibaResume");
+        }
+    }
+
+    @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);

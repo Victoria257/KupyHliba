@@ -50896,6 +50896,25 @@ async function __PRIVATE_syncEngineRejectFailedWrite(e, t, n) {
 	}
 }
 /**
+* Registers a user callback that resolves when all pending mutations at the moment of calling
+* are acknowledged .
+*/ async function __PRIVATE_syncEngineRegisterPendingWritesCallback(e, t) {
+	const n = __PRIVATE_debugCast(e);
+	__PRIVATE_canUseNetwork(n.remoteStore) || __PRIVATE_logDebug(Hr, "The network is disabled. The task returned by 'awaitPendingWrites()' will not complete until the network is enabled.");
+	try {
+		const e = await function __PRIVATE_localStoreGetHighestUnacknowledgedBatchId(e) {
+			const t = __PRIVATE_debugCast(e);
+			return t.persistence.runTransaction("Get highest unacknowledged batch id", "readonly", ((e) => t.mutationQueue.getHighestUnacknowledgedBatchId(e)));
+		}(n.localStore);
+		if (e === Je) return void t.resolve();
+		const r = n.Ul.get(e) || [];
+		r.push(t), n.Ul.set(e, r);
+	} catch (e) {
+		const n = __PRIVATE_wrapInUserErrorIfRecoverable(e, "Initialization of waitForPendingWrites() operation failed");
+		t.reject(n);
+	}
+}
+/**
 * Triggers the callbacks that are waiting for this batch id to get acknowledged by server,
 * if there are any.
 */ function __PRIVATE_triggerPendingWritesCallbacks(e, t) {
@@ -51463,6 +51482,15 @@ async function __PRIVATE_getEventManager(e) {
 		}(n);
 	}));
 }
+/** Disables the network connection. Pending operations will not complete. */ function __PRIVATE_firestoreClientDisableNetwork(e) {
+	return e.asyncQueue.enqueue((async () => {
+		const t = await __PRIVATE_getPersistence(e), n = await __PRIVATE_getRemoteStore(e);
+		return t.setNetworkEnabled(false), async function __PRIVATE_remoteStoreDisableNetwork(e) {
+			const t = __PRIVATE_debugCast(e);
+			t.xu.add(0), await __PRIVATE_disableNetworkInternal(t), t.Cu.set("Offline");
+		}(n);
+	}));
+}
 /**
 * Returns a Promise that resolves when all writes that were pending at the time
 * this method was called received server acknowledgement. An acknowledgement
@@ -52025,12 +52053,43 @@ function __PRIVATE_configureFirestore(e) {
 	}(e._componentsProvider));
 }
 /**
+* Waits until all currently pending writes for the active user have been
+* acknowledged by the backend.
+*
+* The returned promise resolves immediately if there are no outstanding writes.
+* Otherwise, the promise waits for all previously issued writes (including
+* those written in a previous app session), but it does not wait for writes
+* that were added after the function is called. If you want to wait for
+* additional writes, call `waitForPendingWrites()` again.
+*
+* Any outstanding `waitForPendingWrites()` promises are rejected during user
+* changes.
+*
+* @returns A `Promise` which resolves when all currently pending writes have been
+* acknowledged by the backend.
+*/ function waitForPendingWrites(e) {
+	return function __PRIVATE_firestoreClientWaitForPendingWrites(e) {
+		const t = new __PRIVATE_Deferred();
+		return e.asyncQueue.enqueueAndForget((async () => __PRIVATE_syncEngineRegisterPendingWritesCallback(await __PRIVATE_getSyncEngine(e), t))), t.promise;
+	}(ha(e = ua(e, fa)));
+}
+/**
 * Re-enables use of the network for this {@link Firestore} instance after a prior
 * call to {@link disableNetwork}.
 *
 * @returns A `Promise` that is resolved once the network has been enabled.
 */ function enableNetwork(e) {
 	return __PRIVATE_firestoreClientEnableNetwork(ha(e = ua(e, fa)));
+}
+/**
+* Disables network usage for this instance. It can be re-enabled via {@link
+* enableNetwork}. While the network is disabled, any snapshot listeners,
+* `getDoc()` or `getDocs()` calls will return results from cache, and any write
+* operations will be queued until the network is restored.
+*
+* @returns A `Promise` that is resolved once the network has been disabled.
+*/ function disableNetwork(e) {
+	return __PRIVATE_firestoreClientDisableNetwork(ha(e = ua(e, fa)));
 }
 /**
 * @license
@@ -54026,9 +54085,13 @@ var ZoomOut = createLucideIcon("zoom-out", [
 registerVersion("firebase", "13.4.0", "app");
 // src/firebase.ts
 var app = initializeApp(firebase_applet_config_default);
+var isNativeApp = Capacitor.isNativePlatform();
 var dbInstance;
 try {
-	dbInstance = initializeFirestore(app, {
+	dbInstance = initializeFirestore(app, isNativeApp ? {
+		localCache: persistentLocalCache(),
+		experimentalForceLongPolling: true
+	} : {
 		localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
 		experimentalAutoDetectLongPolling: true
 	}, firebase_applet_config_default.firestoreDatabaseId);
@@ -54039,6 +54102,22 @@ var db = dbInstance;
 var auth = getAuth(app);
 var googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: "select_account" });
+var inFlightNetworkBounce = null;
+async function bounceFirestoreNetwork() {
+	if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+	if (inFlightNetworkBounce) return inFlightNetworkBounce;
+	inFlightNetworkBounce = (async () => {
+		try {
+			await disableNetwork(db);
+		} catch {}
+		try {
+			await enableNetwork(db);
+		} catch {}
+	})().finally(() => {
+		inFlightNetworkBounce = null;
+	});
+	return inFlightNetworkBounce;
+}
 var OperationType = /* @__PURE__ */ function(OperationType) {
 	OperationType["CREATE"] = "create";
 	OperationType["UPDATE"] = "update";
@@ -54076,6 +54155,180 @@ async function testConnection() {
 	}
 }
 testConnection();
+// src/firestoreRest.ts
+function extractDocId(fullName) {
+	if (!fullName) return "";
+	const idx = fullName.lastIndexOf("/");
+	return idx >= 0 ? fullName.slice(idx + 1) : fullName;
+}
+function readString(fields, key, fallback = "") {
+	const val = fields?.[key]?.stringValue;
+	return typeof val === "string" ? val : fallback;
+}
+function readBool(fields, key, fallback = false) {
+	const val = fields?.[key]?.booleanValue;
+	return typeof val === "boolean" ? val : fallback;
+}
+function readNumber(fields, key, fallback = 0) {
+	const field = fields?.[key];
+	if (!field) return fallback;
+	if (typeof field.doubleValue === "number") return field.doubleValue;
+	if (typeof field.integerValue === "string") {
+		const n = Number(field.integerValue);
+		return Number.isFinite(n) ? n : fallback;
+	}
+	if (typeof field.integerValue === "number") return field.integerValue;
+	return fallback;
+}
+function readStringArray(fields, key) {
+	const values = (fields?.[key]?.arrayValue)?.values;
+	if (!Array.isArray(values)) return [];
+	return values.map((v) => typeof v?.stringValue === "string" ? v.stringValue : "").filter(Boolean);
+}
+function readTimestampMs(fields, key) {
+	const ts = fields?.[key]?.timestampValue;
+	if (typeof ts !== "string" || !ts) return 0;
+	const ms = Date.parse(ts);
+	return Number.isFinite(ms) ? ms : 0;
+}
+async function runFirestoreQuery(endpoint, idToken, structuredQuery, timeoutMs = 8e3) {
+	const controller = new AbortController();
+	const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+	try {
+		const res = await fetch(endpoint, {
+			method: "POST",
+			headers: {
+				Authorization: `Bearer ${idToken}`,
+				"Content-Type": "application/json"
+			},
+			body: JSON.stringify({ structuredQuery }),
+			signal: controller.signal
+		});
+		if (!res.ok) throw new Error(`Firestore REST ${res.status}`);
+		const rows = await res.json();
+		if (!Array.isArray(rows)) return [];
+		const docs = [];
+		for (const row of rows) if (row?.document) docs.push(row.document);
+		return docs;
+	} finally {
+		window.clearTimeout(timer);
+	}
+}
+function mapRestItem(doc, fallbackListId, uid) {
+	const id = extractDocId(doc.name);
+	const fields = doc.fields;
+	if (!id || !fields) return null;
+	const updatedAt = readTimestampMs(fields, "updatedAt") || (doc.updateTime ? Date.parse(doc.updateTime) || 0 : 0) || readTimestampMs(fields, "createdAt");
+	const rawPriceMode = readString(fields, "priceMode", "none");
+	const priceMode = rawPriceMode === "exact" || rawPriceMode === "range" ? rawPriceMode : "none";
+	return {
+		id,
+		listId: readString(fields, "listId", fallbackListId),
+		ownerId: readString(fields, "ownerId", uid),
+		memberIds: readStringArray(fields, "memberIds").length ? readStringArray(fields, "memberIds") : [uid],
+		name: readString(fields, "name", ""),
+		quantity: readString(fields, "quantity", ""),
+		category: readString(fields, "category", "food") || "food",
+		completed: readBool(fields, "completed", false),
+		comment: readString(fields, "comment", ""),
+		photoUrl: readString(fields, "photoUrl", ""),
+		priceMode,
+		priceExact: readNumber(fields, "priceExact", 0),
+		priceMin: readNumber(fields, "priceMin", 0),
+		priceMax: readNumber(fields, "priceMax", 0),
+		updatedAt
+	};
+}
+async function fetchCloudViaRest(firebaseUser, applyGuards) {
+	const idToken = await firebaseUser.getIdToken();
+	const uid = firebaseUser.uid;
+	const projectId = encodeURIComponent(firebase_applet_config_default.projectId);
+	const databaseId = encodeURIComponent(firebase_applet_config_default.firestoreDatabaseId);
+	const rootQueryUrl = `https://firestore.googleapis.com/v1/projects/${projectId}/databases/${databaseId}/documents:runQuery`;
+	const lists = (await runFirestoreQuery(rootQueryUrl, idToken, {
+		from: [{ collectionId: "lists" }],
+		where: { fieldFilter: {
+			field: { fieldPath: "memberIds" },
+			op: "ARRAY_CONTAINS",
+			value: { stringValue: uid }
+		} },
+		limit: 50
+	})).map((d) => {
+		const id = extractDocId(d.name);
+		if (!id || !d.fields) return null;
+		const color = readString(d.fields, "color", "amber");
+		const memberIds = readStringArray(d.fields, "memberIds");
+		return {
+			id,
+			title: readString(d.fields, "title", "Список"),
+			color,
+			ownerId: readString(d.fields, "ownerId", uid),
+			ownerName: readString(d.fields, "ownerName", ""),
+			isSharedWithFamily: readBool(d.fields, "isSharedWithFamily", false),
+			familyTags: readStringArray(d.fields, "familyTags"),
+			memberIds: memberIds.length ? memberIds : [uid]
+		};
+	}).filter((l) => l !== null);
+	const subResults = await Promise.allSettled(lists.slice(0, 50).map(async (list) => {
+		const docs = await runFirestoreQuery(`https://firestore.googleapis.com/v1/projects/${projectId}/databases/${databaseId}/documents/lists/${encodeURIComponent(list.id)}:runQuery`, idToken, {
+			from: [{ collectionId: "items" }],
+			limit: 500
+		});
+		return {
+			listId: list.id,
+			docs
+		};
+	}));
+	const [legacySettled, catalogSettled] = await Promise.allSettled([runFirestoreQuery(rootQueryUrl, idToken, {
+		from: [{ collectionId: "items" }],
+		where: { fieldFilter: {
+			field: { fieldPath: "memberIds" },
+			op: "ARRAY_CONTAINS",
+			value: { stringValue: uid }
+		} },
+		limit: 200
+	}), runFirestoreQuery(rootQueryUrl, idToken, {
+		from: [{ collectionId: "catalog" }],
+		where: { fieldFilter: {
+			field: { fieldPath: "memberIds" },
+			op: "ARRAY_CONTAINS",
+			value: { stringValue: uid }
+		} },
+		limit: 200
+	})]);
+	const subItemsByList = {};
+	const loadedSubListIds = {};
+	for (const res of subResults) {
+		if (res.status !== "fulfilled") continue;
+		const { listId, docs } = res.value;
+		loadedSubListIds[listId] = true;
+		subItemsByList[listId] = applyGuards(docs.map((d) => mapRestItem(d, listId, uid)).filter((it) => it !== null));
+	}
+	return {
+		lists,
+		subItemsByList,
+		loadedSubListIds,
+		legacyItems: legacySettled.status === "fulfilled" ? applyGuards(legacySettled.value.map((d) => mapRestItem(d, "", uid)).filter((it) => it !== null)) : [],
+		catalog: catalogSettled.status === "fulfilled" ? catalogSettled.value.map((d) => {
+			const id = extractDocId(d.name);
+			if (!id || !d.fields) return null;
+			const listType = readString(d.fields, "listType", "whitelist") === "blacklist" ? "blacklist" : "whitelist";
+			const memberIds = readStringArray(d.fields, "memberIds");
+			return {
+				id,
+				ownerId: readString(d.fields, "ownerId", uid),
+				memberIds: memberIds.length ? memberIds : [uid],
+				listType,
+				productKeyword: readString(d.fields, "productKeyword", ""),
+				brandTitle: readString(d.fields, "brandTitle", ""),
+				category: readString(d.fields, "category", "food") || "food",
+				note: readString(d.fields, "note", ""),
+				photoUrl: readString(d.fields, "photoUrl", ""),
+				priceText: readString(d.fields, "priceText", "")
+			};
+		}).filter((c) => c !== null) : []
+	};
+}
 // src/types.ts
 var CATEGORIES = [
 	{
@@ -58723,44 +58976,122 @@ function App() {
 		console.error(`Firestore ${op} error at ${path}:`, err);
 		showSyncToast(false, "Помилка синхронізації змін. Перевірте інтернет або перезайдіть в акаунт.");
 	}, [showSyncToast]);
+	const syncInFlightRef = (0, import_react.useRef)(null);
+	const writeFlushInFlightRef = (0, import_react.useRef)(null);
+	const flushPendingWritesWithRecovery = (0, import_react.useCallback)(async () => {
+		if (!authReady || !uid) return;
+		if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+		if (writeFlushInFlightRef.current) return writeFlushInFlightRef.current;
+		const task = (async () => {
+			let timerId = null;
+			try {
+				if (await Promise.race([waitForPendingWrites(db).then(() => "flushed"), new Promise((resolve) => {
+					timerId = window.setTimeout(() => resolve("timeout"), 4e3);
+				})]) === "timeout") {
+					await bounceFirestoreNetwork();
+					await Promise.race([waitForPendingWrites(db).catch(() => {}), new Promise((resolve) => window.setTimeout(resolve, 4e3))]);
+				}
+			} catch {} finally {
+				if (timerId !== null) window.clearTimeout(timerId);
+			}
+		})().finally(() => {
+			if (writeFlushInFlightRef.current === task) writeFlushInFlightRef.current = null;
+		});
+		writeFlushInFlightRef.current = task;
+		return task;
+	}, [authReady, uid]);
 	const syncCloudFromServer = (0, import_react.useCallback)(async (manual = false, forceBackground = false) => {
 		if (!authReady || !uid) return;
 		const now = Date.now();
-		if (!manual && !forceBackground && now - lastServerSyncAtRef.current < 3500) return;
-		lastServerSyncAtRef.current = now;
+		const minIntervalMs = forceBackground ? 1200 : 3500;
+		if (!manual && now - lastServerSyncAtRef.current < minIntervalMs) return;
+		if (syncInFlightRef.current) {
+			if (manual) setSyncingNow(true);
+			try {
+				await syncInFlightRef.current;
+			} finally {
+				if (manual) setSyncingNow(false);
+			}
+			return;
+		}
 		if (manual) setSyncingNow(true);
-		try {
-			await enableNetwork(db).catch(() => {});
-			const freshLists = (await getDocsFromServer(query(collection(db, "lists"), where("memberIds", "array-contains", uid), limit(50)))).docs.map((d) => {
-				const data = d.data();
-				return {
-					id: d.id,
-					title: data.title,
-					color: data.color,
-					ownerId: data.ownerId,
-					ownerName: data.ownerName,
-					isSharedWithFamily: data.isSharedWithFamily,
-					familyTags: data.familyTags || [],
-					memberIds: data.memberIds || [uid]
-				};
+		const withTimeout = (promise, ms, label) => new Promise((resolve, reject) => {
+			const timer = window.setTimeout(() => reject(/* @__PURE__ */ new Error(`${label} timeout`)), ms);
+			promise.then((val) => {
+				window.clearTimeout(timer);
+				resolve(val);
+			}, (err) => {
+				window.clearTimeout(timer);
+				reject(err);
 			});
-			setCloudLists(freshLists);
-			setCloudListsLoaded(true);
-			const subResults = await Promise.all(freshLists.slice(0, 50).map(async (list) => ({
-				listId: list.id,
-				snap: await getDocsFromServer(query(collection(db, "lists", list.id, "items"), limit(500)))
-			})));
-			const [legacySnap, catalogSnap] = await Promise.all([getDocsFromServer(query(collection(db, "items"), where("memberIds", "array-contains", uid), limit(200))), getDocsFromServer(query(collection(db, "catalog"), where("memberIds", "array-contains", uid), limit(200)))]);
-			const nextSubMap = {};
-			const nextLoadedSub = {};
-			for (const { listId, snap } of subResults) {
-				nextLoadedSub[listId] = true;
-				const mappedSub = snap.docs.map((d) => {
+		});
+		const runSync = async () => {
+			try {
+				await enableNetwork(db).catch(() => {});
+				const freshLists = (await withTimeout(getDocsFromServer(query(collection(db, "lists"), where("memberIds", "array-contains", uid), limit(50))), 6e3, "lists")).docs.map((d) => {
+					const data = d.data();
+					return {
+						id: d.id,
+						title: data.title,
+						color: data.color,
+						ownerId: data.ownerId,
+						ownerName: data.ownerName,
+						isSharedWithFamily: data.isSharedWithFamily,
+						familyTags: data.familyTags || [],
+						memberIds: data.memberIds || [uid]
+					};
+				});
+				setCloudLists(freshLists);
+				setCloudListsLoaded(true);
+				const subSettled = await Promise.allSettled(freshLists.slice(0, 50).map(async (list) => ({
+					listId: list.id,
+					snap: await withTimeout(getDocsFromServer(query(collection(db, "lists", list.id, "items"), limit(500))), 6e3, `lists/${list.id}/items`)
+				})));
+				const [legacySettled, catalogSettled] = await Promise.allSettled([withTimeout(getDocsFromServer(query(collection(db, "items"), where("memberIds", "array-contains", uid), limit(200))), 6e3, "items"), withTimeout(getDocsFromServer(query(collection(db, "catalog"), where("memberIds", "array-contains", uid), limit(200))), 6e3, "catalog")]);
+				if (subSettled.some((r) => r.status === "rejected") || legacySettled.status === "rejected" || catalogSettled.status === "rejected") throw new Error("Partial Firestore SDK sync stall");
+				const nextSubMap = {};
+				const nextLoadedSub = {};
+				for (const settled of subSettled) {
+					if (settled.status !== "fulfilled") continue;
+					const { listId, snap } = settled.value;
+					nextLoadedSub[listId] = true;
+					const mappedSub = snap.docs.map((d) => {
+						const data = d.data({ serverTimestamps: "estimate" });
+						const updatedAt = extractUpdatedAtMs(data.updatedAt) || extractUpdatedAtMs(data.createdAt) || 0;
+						return {
+							id: d.id,
+							listId: data.listId || listId,
+							ownerId: data.ownerId,
+							memberIds: data.memberIds || [uid],
+							name: data.name,
+							quantity: data.quantity || "",
+							category: data.category || "food",
+							completed: Boolean(data.completed),
+							comment: data.comment || "",
+							photoUrl: data.photoUrl || "",
+							priceMode: data.priceMode || "none",
+							priceExact: Number(data.priceExact) || 0,
+							priceMin: Number(data.priceMin) || 0,
+							priceMax: Number(data.priceMax) || 0,
+							updatedAt
+						};
+					});
+					nextSubMap[listId] = applyWidgetToggleGuards(mappedSub);
+				}
+				setSubItemsByList((prev) => ({
+					...prev,
+					...nextSubMap
+				}));
+				setLoadedSubListIds((prev) => ({
+					...prev,
+					...nextLoadedSub
+				}));
+				const mappedLegacy = legacySettled.value.docs.map((d) => {
 					const data = d.data({ serverTimestamps: "estimate" });
 					const updatedAt = extractUpdatedAtMs(data.updatedAt) || extractUpdatedAtMs(data.createdAt) || 0;
 					return {
 						id: d.id,
-						listId: data.listId || listId,
+						listId: data.listId,
 						ownerId: data.ownerId,
 						memberIds: data.memberIds || [uid],
 						name: data.name,
@@ -58776,67 +59107,70 @@ function App() {
 						updatedAt
 					};
 				});
-				nextSubMap[listId] = applyWidgetToggleGuards(mappedSub);
+				setLegacyItems(applyWidgetToggleGuards(mappedLegacy));
+				setLegacyItemsLoaded(true);
+				setCloudCatalog(catalogSettled.value.docs.map((d) => {
+					const data = d.data();
+					return {
+						id: d.id,
+						ownerId: data.ownerId,
+						memberIds: data.memberIds || [uid],
+						listType: data.listType,
+						productKeyword: data.productKeyword,
+						brandTitle: data.brandTitle,
+						category: data.category || "food",
+						note: data.note || "",
+						photoUrl: data.photoUrl || "",
+						priceText: data.priceText || ""
+					};
+				}));
+				setCloudCatalogLoaded(true);
+				const doneAt = Date.now();
+				lastServerSyncAtRef.current = doneAt;
+				setLastSyncedAt(doneAt);
+				if (manual) showSyncToast(true, "Список оновлено з хмари");
+			} catch (sdkErr) {
+				const currentUser = auth.currentUser;
+				if (currentUser && (typeof navigator === "undefined" || navigator.onLine !== false)) {
+					bounceFirestoreNetwork();
+					try {
+						const restData = await fetchCloudViaRest(currentUser, applyWidgetToggleGuards);
+						setCloudLists(restData.lists);
+						setCloudListsLoaded(true);
+						setSubItemsByList((prev) => ({
+							...prev,
+							...restData.subItemsByList
+						}));
+						setLoadedSubListIds((prev) => ({
+							...prev,
+							...restData.loadedSubListIds
+						}));
+						setLegacyItems(restData.legacyItems);
+						setLegacyItemsLoaded(true);
+						setCloudCatalog(restData.catalog);
+						setCloudCatalogLoaded(true);
+						const doneAt = Date.now();
+						lastServerSyncAtRef.current = doneAt;
+						setLastSyncedAt(doneAt);
+						if (manual) showSyncToast(true, "Список оновлено з хмари");
+						return;
+					} catch {}
+				}
+				if (manual) {
+					const errObj = sdkErr;
+					const msg = (errObj?.message || "").toLowerCase();
+					if (errObj?.code === "unavailable" || msg.includes("offline") || msg.includes("network") || msg.includes("timeout")) showSyncToast(false, "Немає інтернету — працюємо офлайн");
+					else showSyncToast(false, "Не вдалося оновити зараз. Спробуйте пізніше.");
+				}
+			} finally {
+				if (manual) setSyncingNow(false);
 			}
-			setSubItemsByList((prev) => ({
-				...prev,
-				...nextSubMap
-			}));
-			setLoadedSubListIds((prev) => ({
-				...prev,
-				...nextLoadedSub
-			}));
-			const mappedLegacy = legacySnap.docs.map((d) => {
-				const data = d.data({ serverTimestamps: "estimate" });
-				const updatedAt = extractUpdatedAtMs(data.updatedAt) || extractUpdatedAtMs(data.createdAt) || 0;
-				return {
-					id: d.id,
-					listId: data.listId,
-					ownerId: data.ownerId,
-					memberIds: data.memberIds || [uid],
-					name: data.name,
-					quantity: data.quantity || "",
-					category: data.category || "food",
-					completed: Boolean(data.completed),
-					comment: data.comment || "",
-					photoUrl: data.photoUrl || "",
-					priceMode: data.priceMode || "none",
-					priceExact: Number(data.priceExact) || 0,
-					priceMin: Number(data.priceMin) || 0,
-					priceMax: Number(data.priceMax) || 0,
-					updatedAt
-				};
-			});
-			setLegacyItems(applyWidgetToggleGuards(mappedLegacy));
-			setLegacyItemsLoaded(true);
-			setCloudCatalog(catalogSnap.docs.map((d) => {
-				const data = d.data();
-				return {
-					id: d.id,
-					ownerId: data.ownerId,
-					memberIds: data.memberIds || [uid],
-					listType: data.listType,
-					productKeyword: data.productKeyword,
-					brandTitle: data.brandTitle,
-					category: data.category || "food",
-					note: data.note || "",
-					photoUrl: data.photoUrl || "",
-					priceText: data.priceText || ""
-				};
-			}));
-			setCloudCatalogLoaded(true);
-			setLastSyncedAt(Date.now());
-			if (manual) showSyncToast(true, "Список оновлено з хмари");
-		} catch (err) {
-			if (manual) {
-				const errObj = err;
-				const msg = (errObj?.message || "").toLowerCase();
-				if (errObj?.code === "unavailable" || msg.includes("offline") || msg.includes("network")) showSyncToast(false, "Немає інтернету — працюємо офлайн");
-				else showSyncToast(false, "Не вдалося оновити зараз. Спробуйте пізніше.");
-			}
-		} finally {
-			if (manual) setSyncingNow(false);
-		}
+		};
+		const promise = runSync().finally(() => {
+			if (syncInFlightRef.current === promise) syncInFlightRef.current = null;
+		});
+		syncInFlightRef.current = promise;
+		return promise;
 	}, [
 		authReady,
 		uid,
@@ -59230,14 +59564,21 @@ function App() {
 					}
 				}
 			} catch {}
-			if (alsoRefreshCloud) syncCloudFromServer(false, false);
+			if (alsoRefreshCloud) {
+				flushPendingWritesWithRecovery();
+				syncCloudFromServer(false, true);
+			}
 		};
 		const promise = run().finally(() => {
 			if (reconcileInFlightRef.current === promise) reconcileInFlightRef.current = null;
 		});
 		reconcileInFlightRef.current = promise;
 		return promise;
-	}, [syncCloudFromServer, reportBackgroundWriteError]);
+	}, [
+		syncCloudFromServer,
+		reportBackgroundWriteError,
+		flushPendingWritesWithRecovery
+	]);
 	(0, import_react.useEffect)(() => {
 		if (!authReady) return;
 		reconcileFromWidget(Boolean(uid));
@@ -59251,23 +59592,32 @@ function App() {
 		const handleForegroundSync = () => {
 			if (document.visibilityState === "visible") reconcileFromWidget(Boolean(uid));
 		};
+		const handleForceResumeSync = () => {
+			reconcileFromWidget(Boolean(uid));
+		};
 		const handleOnline = () => {
+			flushPendingWritesWithRecovery();
 			reconcileFromWidget(Boolean(uid));
 		};
 		document.addEventListener("visibilitychange", handleForegroundSync);
-		document.addEventListener("resume", handleForegroundSync);
+		document.addEventListener("resume", handleForceResumeSync);
+		window.addEventListener("kupykhlibaResume", handleForceResumeSync);
+		window.addEventListener("pageshow", handleForceResumeSync);
 		window.addEventListener("focus", handleForegroundSync);
 		window.addEventListener("online", handleOnline);
 		return () => {
 			document.removeEventListener("visibilitychange", handleForegroundSync);
-			document.removeEventListener("resume", handleForegroundSync);
+			document.removeEventListener("resume", handleForceResumeSync);
+			window.removeEventListener("kupykhlibaResume", handleForceResumeSync);
+			window.removeEventListener("pageshow", handleForceResumeSync);
 			window.removeEventListener("focus", handleForegroundSync);
 			window.removeEventListener("online", handleOnline);
 		};
 	}, [
 		authReady,
 		uid,
-		reconcileFromWidget
+		reconcileFromWidget,
+		flushPendingWritesWithRecovery
 	]);
 	const handleSignIn = async () => {
 		if (signingIn) return;
@@ -59440,6 +59790,7 @@ function App() {
 				reportBackgroundWriteError(err, OperationType.CREATE, `lists/${targetList.id}/items/${newId}`);
 			}
 		})();
+		flushPendingWritesWithRecovery();
 	};
 	const handleToggleItemCompleted = async (item) => {
 		const nextCompleted = !item.completed;
@@ -59485,7 +59836,7 @@ function App() {
 					updatedAt: serverTimestamp()
 				});
 			} catch (err) {
-				handleFirestoreError(err, OperationType.UPDATE, `lists/${item.listId}/items/${item.id}`);
+				reportBackgroundWriteError(err, OperationType.UPDATE, `lists/${item.listId}/items/${item.id}`);
 			}
 			if (inLegacy) try {
 				await updateDoc(doc(db, "items", item.id), {
@@ -59493,9 +59844,10 @@ function App() {
 					updatedAt: serverTimestamp()
 				});
 			} catch (err) {
-				handleFirestoreError(err, OperationType.UPDATE, `items/${item.id}`);
+				reportBackgroundWriteError(err, OperationType.UPDATE, `items/${item.id}`);
 			}
 		})();
+		flushPendingWritesWithRecovery();
 	};
 	const handleUpdateItemDetails = async (itemId, updates) => {
 		const now = Date.now();
@@ -59540,7 +59892,7 @@ function App() {
 					updatedAt: serverTimestamp()
 				});
 			} catch (err) {
-				handleFirestoreError(err, OperationType.UPDATE, `lists/${targetListId}/items/${itemId}`);
+				reportBackgroundWriteError(err, OperationType.UPDATE, `lists/${targetListId}/items/${itemId}`);
 			}
 			if (inLegacy) try {
 				await updateDoc(doc(db, "items", itemId), {
@@ -59548,9 +59900,10 @@ function App() {
 					updatedAt: serverTimestamp()
 				});
 			} catch (err) {
-				handleFirestoreError(err, OperationType.UPDATE, `items/${itemId}`);
+				reportBackgroundWriteError(err, OperationType.UPDATE, `items/${itemId}`);
 			}
 		})();
+		flushPendingWritesWithRecovery();
 	};
 	const handleDeleteItem = async (itemId) => {
 		widgetToggleGuardsRef.current.delete(itemId);
@@ -59575,14 +59928,15 @@ function App() {
 			if (targetListId && (inSub || !inLegacy)) try {
 				await deleteDoc(doc(db, "lists", targetListId, "items", itemId));
 			} catch (err) {
-				handleFirestoreError(err, OperationType.DELETE, `lists/${targetListId}/items/${itemId}`);
+				reportBackgroundWriteError(err, OperationType.DELETE, `lists/${targetListId}/items/${itemId}`);
 			}
 			if (inLegacy) try {
 				await deleteDoc(doc(db, "items", itemId));
 			} catch (err) {
-				handleFirestoreError(err, OperationType.DELETE, `items/${itemId}`);
+				reportBackgroundWriteError(err, OperationType.DELETE, `items/${itemId}`);
 			}
 		})();
+		flushPendingWritesWithRecovery();
 	};
 	const handleDuplicateActiveList = async () => {
 		if (!activeList) return;
@@ -59700,15 +60054,16 @@ function App() {
 				if (inSub || !inLegacy) try {
 					await deleteDoc(doc(db, "lists", item.listId, "items", item.id));
 				} catch (err) {
-					handleFirestoreError(err, OperationType.DELETE, `lists/${item.listId}/items/${item.id}`);
+					reportBackgroundWriteError(err, OperationType.DELETE, `lists/${item.listId}/items/${item.id}`);
 				}
 				if (inLegacy) try {
 					await deleteDoc(doc(db, "items", item.id));
 				} catch (err) {
-					handleFirestoreError(err, OperationType.DELETE, `items/${item.id}`);
+					reportBackgroundWriteError(err, OperationType.DELETE, `items/${item.id}`);
 				}
 			}
 		})();
+		flushPendingWritesWithRecovery();
 	};
 	const handleSaveListSettings = async (data) => {
 		if (!user) {
@@ -59759,9 +60114,10 @@ function App() {
 						updatedAt: serverTimestamp()
 					});
 				} catch (err) {
-					handleFirestoreError(err, OperationType.UPDATE, `lists/${targetId}`);
+					reportBackgroundWriteError(err, OperationType.UPDATE, `lists/${targetId}`);
 				}
 			})();
+			flushPendingWritesWithRecovery();
 		} else {
 			const newId = makeId("list");
 			const ownerName = buildPublicDisplayName(user);
@@ -59793,9 +60149,10 @@ function App() {
 						updatedAt: serverTimestamp()
 					});
 				} catch (err) {
-					handleFirestoreError(err, OperationType.CREATE, `lists/${newId}`);
+					reportBackgroundWriteError(err, OperationType.CREATE, `lists/${newId}`);
 				}
 			})();
+			flushPendingWritesWithRecovery();
 		}
 	};
 	const handleRenameFamilyContact = async (contactUid, nextName) => {
@@ -59843,9 +60200,10 @@ function App() {
 				for (const iid of legacyToClean) await deleteDoc(doc(db, "items", iid)).catch(() => {});
 				await deleteDoc(doc(db, "lists", listId));
 			} catch (err) {
-				handleFirestoreError(err, OperationType.DELETE, `lists/${listId}`);
+				reportBackgroundWriteError(err, OperationType.DELETE, `lists/${listId}`);
 			}
 		})();
+		flushPendingWritesWithRecovery();
 	};
 	const handleAddCatalogProduct = async (data) => {
 		if (!user) {

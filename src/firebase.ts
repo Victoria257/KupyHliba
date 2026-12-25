@@ -1,3 +1,4 @@
+import { Capacitor } from '@capacitor/core';
 import { initializeApp } from 'firebase/app';
 import { getAuth, GoogleAuthProvider } from 'firebase/auth';
 import {
@@ -5,6 +6,8 @@ import {
   initializeFirestore,
   persistentLocalCache,
   persistentMultipleTabManager,
+  disableNetwork,
+  enableNetwork,
   doc,
   getDocFromServer,
   Firestore,
@@ -12,17 +15,23 @@ import {
 import firebaseConfig from '../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
+const isNativeApp = Capacitor.isNativePlatform();
 
 let dbInstance: Firestore;
 try {
   dbInstance = initializeFirestore(
     app,
-    {
-      localCache: persistentLocalCache({
-        tabManager: persistentMultipleTabManager(),
-      }),
-      experimentalAutoDetectLongPolling: true,
-    },
+    isNativeApp
+      ? {
+          localCache: persistentLocalCache(),
+          experimentalForceLongPolling: true,
+        }
+      : {
+          localCache: persistentLocalCache({
+            tabManager: persistentMultipleTabManager(),
+          }),
+          experimentalAutoDetectLongPolling: true,
+        },
     firebaseConfig.firestoreDatabaseId
   );
 } catch {
@@ -33,6 +42,29 @@ export const db = dbInstance;
 export const auth = getAuth(app);
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.setCustomParameters({ prompt: 'select_account' });
+
+let inFlightNetworkBounce: Promise<void> | null = null;
+export async function bounceFirestoreNetwork(): Promise<void> {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
+  if (inFlightNetworkBounce) return inFlightNetworkBounce;
+
+  inFlightNetworkBounce = (async () => {
+    try {
+      await disableNetwork(db);
+    } catch {
+      // ignore transient network errors
+    }
+    try {
+      await enableNetwork(db);
+    } catch {
+      // ignore transient network errors
+    }
+  })().finally(() => {
+    inFlightNetworkBounce = null;
+  });
+
+  return inFlightNetworkBounce;
+}
 
 export enum OperationType {
   CREATE = 'create',
