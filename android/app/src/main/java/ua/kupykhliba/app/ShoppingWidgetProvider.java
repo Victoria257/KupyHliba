@@ -90,10 +90,19 @@ public class ShoppingWidgetProvider extends AppWidgetProvider {
 
             final Context appCtx = context.getApplicationContext();
             final PendingResult pendingResult = goAsync();
+            final long startedAtMs = System.currentTimeMillis();
             SYNC_EXECUTOR.execute(() -> {
                 try {
                     WidgetFirebaseSync.syncAllBlocking(appCtx, true);
                 } finally {
+                    long elapsedMs = System.currentTimeMillis() - startedAtMs;
+                    if (elapsedMs < 550L) {
+                        try {
+                            Thread.sleep(550L - elapsedMs);
+                        } catch (InterruptedException ignored) {
+                            Thread.currentThread().interrupt();
+                        }
+                    }
                     WidgetStorage.setSyncing(appCtx, false);
                     refreshWidgetsSmoothly(appCtx);
                     pendingResult.finish();
@@ -132,6 +141,10 @@ public class ShoppingWidgetProvider extends AppWidgetProvider {
         WidgetStorage.WidgetSettings settings = WidgetStorage.getSettings(context);
         boolean isDark = "dark".equals(settings.theme);
         int secondaryText = isDark ? Color.parseColor("#A8A29E") : Color.parseColor("#78716C");
+        boolean syncing = WidgetStorage.isSyncing(context);
+        int refreshBg = isDark
+            ? R.drawable.widget_action_btn_dark
+            : R.drawable.widget_action_btn_light;
 
         RemoteViews partial = new RemoteViews(context.getPackageName(), R.layout.shopping_widget);
         partial.setTextViewText(
@@ -139,6 +152,15 @@ public class ShoppingWidgetProvider extends AppWidgetProvider {
             WidgetStorage.getFormattedUpdatedLabel(context)
         );
         partial.setTextColor(R.id.widget_updated_at, secondaryText);
+        partial.setInt(R.id.widget_refresh_spinner_wrap, "setBackgroundResource", refreshBg);
+        partial.setViewVisibility(
+            R.id.widget_refresh_btn,
+            syncing ? View.GONE : View.VISIBLE
+        );
+        partial.setViewVisibility(
+            R.id.widget_refresh_spinner_wrap,
+            syncing ? View.VISIBLE : View.GONE
+        );
         manager.partiallyUpdateAppWidget(appWidgetIds, partial);
     }
 
@@ -156,6 +178,7 @@ public class ShoppingWidgetProvider extends AppWidgetProvider {
         WidgetStorage.WidgetSettings settings = WidgetStorage.getSettings(context);
         boolean isDark = "dark".equals(settings.theme);
         int secondaryText = isDark ? Color.parseColor("#A8A29E") : Color.parseColor("#78716C");
+        boolean syncing = WidgetStorage.isSyncing(context);
 
         RemoteViews partial = new RemoteViews(context.getPackageName(), R.layout.shopping_widget);
         partial.setTextViewText(
@@ -163,6 +186,14 @@ public class ShoppingWidgetProvider extends AppWidgetProvider {
             WidgetStorage.getFormattedUpdatedLabel(context)
         );
         partial.setTextColor(R.id.widget_updated_at, secondaryText);
+        partial.setViewVisibility(
+            R.id.widget_refresh_btn,
+            syncing ? View.GONE : View.VISIBLE
+        );
+        partial.setViewVisibility(
+            R.id.widget_refresh_spinner_wrap,
+            syncing ? View.VISIBLE : View.GONE
+        );
 
         if (themeChanged) {
             applyThemeChrome(context, partial);
@@ -255,6 +286,11 @@ public class ShoppingWidgetProvider extends AppWidgetProvider {
             "setBackgroundResource",
             isDark ? R.drawable.widget_action_btn_dark : R.drawable.widget_action_btn_light
         );
+        views.setInt(
+            R.id.widget_refresh_spinner_wrap,
+            "setBackgroundResource",
+            isDark ? R.drawable.widget_action_btn_dark : R.drawable.widget_action_btn_light
+        );
         views.setInt(R.id.widget_refresh_btn, "setColorFilter", iconTint);
 
         views.setImageViewResource(
@@ -308,6 +344,15 @@ public class ShoppingWidgetProvider extends AppWidgetProvider {
         views.setTextViewText(
             R.id.widget_updated_at,
             WidgetStorage.getFormattedUpdatedLabel(context)
+        );
+        boolean syncing = WidgetStorage.isSyncing(context);
+        views.setViewVisibility(
+            R.id.widget_refresh_btn,
+            syncing ? View.GONE : View.VISIBLE
+        );
+        views.setViewVisibility(
+            R.id.widget_refresh_spinner_wrap,
+            syncing ? View.VISIBLE : View.GONE
         );
         applyThemeChrome(context, views);
         applyStatsAndHeader(context, views);

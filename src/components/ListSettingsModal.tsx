@@ -67,7 +67,7 @@ export const ListSettingsModal: React.FC<ListSettingsModalProps> = ({
     !editingList || !currentUserId || editingList.ownerId === currentUserId;
 
   useEffect(() => {
-    if (!isOpen || !isOwner) return;
+    if (!isOpen || !isOwner || editingList) return;
     const focusTitleInput = () => {
       const el = titleInputRef.current;
       if (!el || el.disabled) return;
@@ -123,13 +123,58 @@ export const ListSettingsModal: React.FC<ListSettingsModalProps> = ({
     }
     if (editingList) {
       for (const mUid of editingList.memberIds || []) {
-        if (mUid && mUid !== editingList.ownerId && !map.has(mUid)) {
+        if (
+          mUid &&
+          mUid !== editingList.ownerId &&
+          mUid !== currentUserId &&
+          !map.has(mUid)
+        ) {
           map.set(mUid, { uid: mUid, name: 'Учасник списку' });
         }
       }
     }
     return Array.from(map.values());
   }, [familyContacts, editingList, currentUserId]);
+
+  const sharedParticipants = useMemo(() => {
+    if (!editingList) return [];
+    const ownerIsMe =
+      Boolean(currentUserId) && editingList.ownerId === currentUserId;
+    const ownerDisplayName = ownerIsMe
+      ? 'Ви'
+      : familyContacts.find((c) => c.contactUid === editingList.ownerId)
+          ?.name ||
+        editingList.ownerName ||
+        'Власник';
+
+    const list: { uid: string; name: string; roleLabel: string; isMe: boolean }[] = [
+      {
+        uid: editingList.ownerId,
+        name: ownerDisplayName,
+        roleLabel: 'Власник',
+        isMe: ownerIsMe,
+      },
+    ];
+
+    const seen = new Set<string>([editingList.ownerId]);
+    for (const mUid of editingList.memberIds || []) {
+      if (!mUid || seen.has(mUid)) continue;
+      seen.add(mUid);
+      const isMe = Boolean(currentUserId) && mUid === currentUserId;
+      const resolvedName = isMe
+        ? 'Ви'
+        : familyContacts.find((c) => c.contactUid === mUid)?.name ||
+          'Учасник списку';
+      list.push({
+        uid: mUid,
+        name: resolvedName,
+        roleLabel: 'Учасник',
+        isMe,
+      });
+    }
+
+    return list;
+  }, [editingList, currentUserId, familyContacts]);
 
   if (!isOpen) return null;
 
@@ -240,7 +285,7 @@ export const ListSettingsModal: React.FC<ListSettingsModalProps> = ({
               ref={titleInputRef}
               type="text"
               required
-              autoFocus={isOwner}
+              autoFocus={isOwner && !editingList}
               disabled={!isOwner}
               maxLength={80}
               value={title}
@@ -311,6 +356,57 @@ export const ListSettingsModal: React.FC<ListSettingsModalProps> = ({
 
             {isSharedWithFamily && (
               <div className="pt-3 space-y-3.5 border-t border-stone-200 dark:border-stone-700/60">
+                {editingList && (
+                  <div className="p-3 rounded-xl bg-white dark:bg-stone-900 border border-stone-200/90 dark:border-stone-700/80 space-y-2">
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-xs font-bold text-stone-800 dark:text-stone-200">
+                        Спільний з ким:
+                      </p>
+                      <span className="text-[11px] font-mono tabular-nums text-stone-500 dark:text-stone-400">
+                        {sharedParticipants.length}{' '}
+                        {sharedParticipants.length === 1
+                          ? 'учасник'
+                          : sharedParticipants.length < 5
+                            ? 'учасники'
+                            : 'учасників'}
+                      </span>
+                    </div>
+
+                    <div className="space-y-1.5">
+                      {sharedParticipants.map((participant) => (
+                        <div
+                          key={participant.uid}
+                          className="flex items-center justify-between gap-2 text-xs py-1 px-2 rounded-lg bg-stone-50 dark:bg-stone-800/70"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold shrink-0 ${
+                                participant.isMe
+                                  ? 'bg-amber-600 text-white'
+                                  : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300'
+                              }`}
+                            >
+                              {participant.name.slice(0, 1).toUpperCase()}
+                            </span>
+                            <span className="font-semibold text-stone-900 dark:text-stone-100 truncate">
+                              {participant.name}
+                            </span>
+                          </div>
+                          <span className="text-[11px] text-stone-500 dark:text-stone-400 shrink-0">
+                            {participant.roleLabel}
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+
+                    {sharedParticipants.length === 1 && (
+                      <p className="text-[11px] text-stone-500 dark:text-stone-400 leading-snug">
+                        Поки що лише ви. Оберіть контакт нижче або надішліть код запрошення.
+                      </p>
+                    )}
+                  </div>
+                )}
+
                 {/* Instant Share Checkboxes for Saved Contacts */}
                 <div className="space-y-2">
                   <div className="flex items-center justify-between gap-2">

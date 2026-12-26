@@ -50,6 +50,7 @@ import {
   ChevronUp,
   Trash2,
   AlertTriangle,
+  Info,
 } from 'lucide-react';
 import {
   db,
@@ -1404,6 +1405,7 @@ export default function App() {
         return;
       }
 
+      const syncStartedAt = Date.now();
       if (manual) {
         setSyncingNow(true);
       }
@@ -1646,6 +1648,12 @@ export default function App() {
           }
         } finally {
           if (manual) {
+            const elapsed = Date.now() - syncStartedAt;
+            if (elapsed < 450) {
+              await new Promise((resolve) =>
+                window.setTimeout(resolve, 450 - elapsed)
+              );
+            }
             setSyncingNow(false);
           }
         }
@@ -3518,21 +3526,36 @@ export default function App() {
                   <div className="min-w-0 flex-1">
                     <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-stone-500 dark:text-stone-400">
                       {activeList ? (
-                        <span className="inline-flex items-center gap-1.5 min-w-0 max-w-full">
-                          <span
-                            className={`w-2.5 h-2.5 rounded-full shrink-0 ${
-                              LIST_COLORS[activeList.color]?.dotClass ||
-                              'bg-amber-600'
-                            }`}
-                          />
-                          <span className="truncate">
-                            {activeList.isSharedWithFamily
-                              ? `Сім’я: ${
-                                  activeList.familyTags.join(', ') || 'Спільний'
-                                }`
-                              : 'Особистий список'}
+                        activeList.isSharedWithFamily ? (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEditingList(activeList);
+                              setListModalOpen(true);
+                            }}
+                            title="Переглянути з ким спільний список"
+                            className="inline-flex items-center gap-1.5 min-w-0 max-w-full hover:text-stone-800 dark:hover:text-stone-200 transition-colors text-left"
+                          >
+                            <span
+                              className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                                LIST_COLORS[activeList.color]?.dotClass ||
+                                'bg-amber-600'
+                              }`}
+                            />
+                            <span className="truncate">Спільний список</span>
+                            <Info className="w-3 h-3 text-stone-400 dark:text-stone-500 shrink-0" />
+                          </button>
+                        ) : (
+                          <span className="inline-flex items-center gap-1.5 min-w-0 max-w-full">
+                            <span
+                              className={`w-2.5 h-2.5 rounded-full shrink-0 ${
+                                LIST_COLORS[activeList.color]?.dotClass ||
+                                'bg-amber-600'
+                              }`}
+                            />
+                            <span className="truncate">Особистий список</span>
                           </span>
-                        </span>
+                        )
                       ) : (
                         <span>Усі списки покупок разом</span>
                       )}
@@ -4598,11 +4621,7 @@ export default function App() {
                             </p>
                             <p className="text-[11px] text-stone-500 dark:text-stone-400 truncate">
                               {list.isSharedWithFamily
-                                ? `Сім’я: ${
-                                    list.familyTags.length > 0
-                                      ? list.familyTags.join(', ')
-                                      : 'Спільний'
-                                  }`
+                                ? 'Спільний список'
                                 : 'Особистий список'}
                             </p>
                           </div>

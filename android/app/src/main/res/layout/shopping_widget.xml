@@ -331,16 +331,39 @@
                         </LinearLayout>
                     </LinearLayout>
 
-                    <ImageButton
-                        android:id="@+id/widget_refresh_btn"
+                    <FrameLayout
                         android:layout_width="38dp"
                         android:layout_height="38dp"
-                        android:layout_marginStart="8dp"
-                        android:background="@drawable/widget_action_btn_light"
-                        android:contentDescription="@string/widget_refresh_desc"
-                        android:padding="8dp"
-                        android:scaleType="fitCenter"
-                        android:src="@drawable/widget_ic_refresh" />
+                        android:layout_marginStart="8dp">
+
+                        <ImageButton
+                            android:id="@+id/widget_refresh_btn"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:background="@drawable/widget_action_btn_light"
+                            android:contentDescription="@string/widget_refresh_desc"
+                            android:padding="8dp"
+                            android:scaleType="fitCenter"
+                            android:src="@drawable/widget_ic_refresh" />
+
+                        <FrameLayout
+                            android:id="@+id/widget_refresh_spinner_wrap"
+                            android:layout_width="match_parent"
+                            android:layout_height="match_parent"
+                            android:background="@drawable/widget_action_btn_light"
+                            android:padding="8dp"
+                            android:visibility="gone">
+
+                            <ProgressBar
+                                android:id="@+id/widget_refresh_spinner"
+                                android:layout_width="match_parent"
+                                android:layout_height="match_parent"
+                                android:indeterminate="true"
+                                android:indeterminateBehavior="repeat"
+                                android:indeterminateDrawable="@drawable/widget_refresh_spinner_drawable"
+                                android:indeterminateDuration="800" />
+                        </FrameLayout>
+                    </FrameLayout>
                 </LinearLayout>
 
                 <!-- Footer Bottom Row: Усі списки -> on left + Updated timestamp on right -->
