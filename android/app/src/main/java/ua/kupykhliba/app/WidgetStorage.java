@@ -338,6 +338,10 @@ public final class WidgetStorage {
             .apply();
     }
 
+    public static boolean isSyncing(Context context) {
+        return prefs(context).getBoolean(KEY_SYNCING_NOW, false);
+    }
+
     public static void setSyncing(Context context, boolean syncing) {
         prefs(context).edit().putBoolean(KEY_SYNCING_NOW, syncing).apply();
     }
